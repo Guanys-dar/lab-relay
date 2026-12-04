@@ -15,7 +15,7 @@ async function taskRow(id: string) {
   return row;
 }
 export async function listTasks() {
-  const rows = await getDb().select().from(tasks).orderBy(desc(tasks.createdAt));
+  const rows = await getDb().select().from(tasks).orderBy(desc(tasks.createdAt)).limit(200);
   return rows.map(publicTask);
 }
 export async function getTask(id: string) { return publicTask(await taskRow(id)); }

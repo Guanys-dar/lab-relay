@@ -1,13 +1,14 @@
-import { getChatGPTUser } from "@/app/chatgpt-auth";
+import { optionalIdentity } from "@/lib/identity-store";
+import { IdentityError } from "@/lib/identity";
 import { TaskError, type UserIdentity } from "@/lib/task-domain";
 
 export function json(data: unknown, status = 200) {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
 }
-export async function authenticatedUser(): Promise<UserIdentity> {
-  const user = await getChatGPTUser();
-  if (!user) throw new TaskError("请先登录，再查看或操作实验。", 401);
-  return { userId: user.userId, displayName: user.displayName.slice(0, 120) };
+export async function authenticatedUser(request: Request): Promise<UserIdentity> {
+  const user = await optionalIdentity(request);
+  if (!user) throw new TaskError("请先创建或恢复身份，再操作实验。", 401);
+  return user;
 }
 export async function body(request: Request): Promise<unknown> {
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) throw new TaskError("请求内容必须是 JSON。", 415);
@@ -31,7 +32,8 @@ export async function body(request: Request): Promise<unknown> {
   } catch (error) { if (error instanceof TaskError) throw error; throw new TaskError("无法读取提交内容，请检查后重试。"); }
 }
 export function apiError(error: unknown): Response {
-  if (error instanceof TaskError) return json({ error: error.message }, error.status);
-  console.error("Task API error", error instanceof Error ? error.message : "Unknown error");
+  if (error instanceof TaskError || error instanceof IdentityError) return json({ error: error.message }, error.status);
+  // Never log raw database errors: query bindings may contain credentials.
+  console.error("Task API error", error instanceof Error ? error.name : "Unknown error");
   return json({ error: "服务暂时不可用，请稍后重试。" }, 500);
 }

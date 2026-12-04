@@ -39,3 +39,23 @@ export const taskEvents = sqliteTable("task_events", {
   body: text("body").notNull(),
   createdAt: text("created_at").notNull(),
 }, (table) => [index("task_events_task_created_idx").on(table.taskId, table.createdAt)]);
+
+export const identities = sqliteTable("identities", {
+  id: text("id").primaryKey(),
+  displayName: text("display_name").notNull(),
+  recoveryHash: text("recovery_hash").notNull().unique(),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const identitySessions = sqliteTable("identity_sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: text("user_id").notNull().references(() => identities.id, { onDelete: "cascade" }),
+  createdAt: integer("created_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+}, (table) => [index("identity_sessions_user_idx").on(table.userId), index("identity_sessions_expiry_idx").on(table.expiresAt)]);
+
+export const identityRateLimits = sqliteTable("identity_rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  resetAt: integer("reset_at").notNull(),
+}, (table) => [index("identity_rate_limits_expiry_idx").on(table.resetAt)]);
