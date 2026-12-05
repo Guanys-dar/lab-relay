@@ -1,0 +1,32 @@
+# Lab Relay v2 本地公共数据集缓存映射示例
+# 复制到 ~/.config/lab-relay/datasets.yaml（或通过环境变量 RELAY_DATASETS_FILE 指定）
+#
+# 用途：
+# 1. `lab-relay gpu sync` 会自动校验本地路径存在性，并将已有标准数据集 ID 同步到空闲算力板
+# 2. `lab-relay check <questId>` 会自动匹配委托依赖并提示免下载体量
+# 3. `lab-relay run <questId>` 会自动注入 RELAY_DATASET_<UPPER_SNAKE> 与委托声明的 envVar，避免重复下载 TB 级数据
+
+datasets:
+  imagenet-1k:
+    path: /mnt/shared-data/vision/imagenet-1k
+    note: 公司共享盘只读镜像（含 train/val）
+    aliases:
+      - ILSVRC2012
+
+  nuscenes-v1.0:
+    path: /mnt/shared-data/autonomous-driving/nuscenes-v1.0-full
+    note: nuScenes v1.0 完整版（~350 GB）
+    aliases:
+      - nuscenes
+
+  meta-llama/Llama-3-8B:
+    path: /mnt/shared-models/hf/Llama-3-8B
+    note: HuggingFace 本地镜像权重
+
+  whisper-large-v3:
+    path: /mnt/shared-models/audio/whisper-large-v3
+    aliases:
+      - openai/whisper-large-v3
+
+  # 也可以直接使用简写形式（ID: 本地路径）
+  cifar-100: /mnt/shared-data/vision/cifar-100

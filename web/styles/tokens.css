@@ -1,0 +1,84 @@
+/* Lab Relay v2 — Adventurer's Guild Quest Board Visual Tokens (Light Mode Only) */
+
+:root {
+  color-scheme: light;
+
+  /* === 1. 墙面、木框与纸张表面 === */
+  --bg-wall: #F3EEE4;
+  --bg-topbar: rgba(250, 247, 240, 0.94);
+  --bg-board: #DECAA4;
+  --bg-board-edge: #CEB589;
+  --bg-parchment: #FDFBF5;
+  --bg-parchment-hover: #FFFEFA;
+  --bg-parchment-tint: #F6F0E3;
+  --bg-ledger: #F2EBD9;
+  --bg-modal: #FFFDF8;
+
+  /* === 2. 自然橡木画框 === */
+  --wood-outer: #6B4A2E;
+  --wood-mid: #855D3B;
+  --wood-highlight: #A77E57;
+  --wood-rabbet: #4B321D;
+
+  /* === 3. 墨色与边框层级 === */
+  --ink-primary: #1F1914;
+  --ink-secondary: #564B40;
+  --ink-muted: #847667;
+  --ink-faint: #A89A8A;
+  --border-subtle: #E8DFCE;
+  --border-default: #D8CBB4;
+  --border-strong: #BDA98B;
+  --rule-ink: #2E241C;
+
+  /* === 4. 协会主色、黄铜五金与语义色 === */
+  --crimson: #9E2B25;
+  --crimson-hover: #83211C;
+  --crimson-soft: #FBF0EE;
+  --crimson-border: #E5B9B4;
+
+  --brass: #A67C37;
+  --brass-bright: #C9A055;
+  --brass-dark: #6E4F1E;
+  --brass-soft: #F8F1E1;
+  --brass-border: #DFC896;
+
+  --pine: #24664B;
+  --pine-hover: #1C513B;
+  --pine-soft: #EBF5F0;
+  --pine-border: #AED3C2;
+
+  --slate: #2E5673;
+  --slate-soft: #EDF3F7;
+  --slate-border: #B5CBD9;
+
+  --ochre: #B56A1B;
+  --ochre-soft: #FDF4E6;
+  --ochre-border: #E8C796;
+
+  --teal-wax: #2B5E63;
+  --teal-soft: #EAF3F4;
+  --teal-border: #B3CFD2;
+
+  /* === 5. 字体家族 === */
+  --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", Georgia, serif;
+  --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, ui-monospace, monospace;
+
+  /* === 6. 圆角体系 === */
+  --radius-card: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-board: 8px;
+  --radius-pill: 999px;
+
+  /* === 7. 暖褐调层次阴影（严禁纯黑脏影） === */
+  --shadow-board: inset 0 2px 12px rgba(46, 30, 14, 0.24), 0 6px 24px rgba(46, 32, 18, 0.12);
+  --shadow-card: 0 1px 2px rgba(46, 32, 18, 0.16), 0 4px 10px rgba(46, 32, 18, 0.08);
+  --shadow-card-hover: 0 2px 5px rgba(46, 32, 18, 0.18), 0 10px 22px rgba(46, 32, 18, 0.14);
+  --shadow-scroll: 0 1px 3px rgba(46, 32, 18, 0.08), 0 8px 24px rgba(46, 32, 18, 0.07);
+  --shadow-desk: 0 1px 2px rgba(46, 32, 18, 0.09), 0 4px 14px rgba(46, 32, 18, 0.06);
+  --shadow-modal: 0 16px 48px rgba(34, 22, 10, 0.22), 0 2px 8px rgba(34, 22, 10, 0.10);
+
+  /* === 8. 内联 SVG 微纤维噪点 === */
+  --noise-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+}
