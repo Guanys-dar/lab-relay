@@ -28,6 +28,7 @@ import {
 } from "../../shared";
 import { api, formatApiError } from "../api";
 import { useApp } from "../context/AppContext";
+import { ReuseRibbon, WaxSeal } from "../components/GuildSvg";
 import {
   copyToClipboard,
   downloadTextFile,
@@ -270,15 +271,20 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
 
   return (
     <main className="page-shell">
-      {/* Header */}
-      <div style={{ marginBottom: 16 }}>
-        <h1 className="font-serif" style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>
-          {editingQuest ? `编辑委托 ${editingQuest.id}` : "发布委托"}
-        </h1>
-        <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--ink-secondary)" }}>
-          推荐让本地 Agent 扫描仓库生成草稿，你只需在网页核对就绪清单并点击发布；也可直接手动填写或粘贴{" "}
-          <code className="font-mono">relay.yaml</code> 创建。
-        </p>
+      {/* Carved Wooden Header Plaque */}
+      <div className="board-wood-plaque" style={{ marginBottom: 16 }}>
+        <span className="plaque-stud tl" aria-hidden="true" />
+        <span className="plaque-stud tr" aria-hidden="true" />
+        <span className="plaque-stud bl" aria-hidden="true" />
+        <span className="plaque-stud br" aria-hidden="true" />
+        <div className="plaque-title-group">
+          <h1 className="plaque-title">
+            {editingQuest ? `修订委托卷轴 ${editingQuest.id}` : "拟定悬赏委托卷轴"}
+          </h1>
+          <span className="plaque-sub">
+            推荐由本地 Agent 扫描仓库推草稿，再在网页落印发布；也可直接填写或粘贴 relay.yaml
+          </span>
+        </div>
       </div>
 
       {/* Top Tabs */}
@@ -305,12 +311,14 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
 
       {topTab === "drafts" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          {/* Compact 3-Step Horizontal Guide */}
-          <section className="parchment-sheet" style={{ padding: "18px 20px" }}>
+          {/* Compact 3-Step Roman-Numeral Horizontal Guide */}
+          <section className="parchment-sheet" style={{ padding: "20px 22px" }}>
             <div className="steps-3-grid">
               <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 6 }}>
-                  <span className="pill pill-brass font-mono">01</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+                  <span className="roman-medallion">
+                    <span>I</span>
+                  </span>
                   <strong className="font-serif" style={{ fontSize: 15 }}>
                     准备轻量 relay.yaml
                   </strong>
@@ -330,8 +338,10 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
               </div>
 
               <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 6 }}>
-                  <span className="pill pill-brass font-mono">02</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+                  <span className="roman-medallion">
+                    <span>II</span>
+                  </span>
                   <strong className="font-serif" style={{ fontSize: 15 }}>
                     本地预检并推送草稿
                   </strong>
@@ -373,10 +383,12 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
               </div>
 
               <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 6 }}>
-                  <span className="pill pill-brass font-mono">03</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+                  <span className="roman-medallion">
+                    <span>III</span>
+                  </span>
                   <strong className="font-serif" style={{ fontSize: 15 }}>
-                    网页核对就绪后发布
+                    网页核对就绪后落印
                   </strong>
                 </div>
                 <p style={{ margin: "0 0 8px", fontSize: 13, color: "var(--ink-secondary)", lineHeight: 1.55 }}>
@@ -470,38 +482,38 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                         gap: 12,
                       }}
                     >
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 7 }}>
-                          <span className="font-mono" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
-                            {draft.id}
-                          </span>
-                          {(draft.reusesEnvFrom || draft.parentQuestId) && (
-                            <span className="pill pill-brass">
-                              <Layers size={11} />
-                              <span>复用环境</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: 1 }}>
+                        <WaxSeal state="draft" size="mini" />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 7 }}>
+                            <span className="font-mono" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+                              {draft.id}
                             </span>
-                          )}
-                          {hasLeak ? (
-                            <span className="pill pill-crimson">⚠ 检测到密钥或本机路径风险</span>
-                          ) : nonPledgeBlockers.length === 0 ? (
-                            <span className="pill pill-pine">✓ 规格检查全部就绪</span>
-                          ) : (
-                            <span className="pill pill-ochre">
-                              缺 {nonPledgeBlockers.length} 项必填规格
+                            {(draft.reusesEnvFrom || draft.parentQuestId) && (
+                              <ReuseRibbon label="复用环境" />
+                            )}
+                            {hasLeak ? (
+                              <span className="pill pill-crimson">⚠ 检测到密钥或本机路径风险</span>
+                            ) : nonPledgeBlockers.length === 0 ? (
+                              <span className="pill pill-pine">✓ 规格检查全部就绪</span>
+                            ) : (
+                              <span className="pill pill-ochre">
+                                缺 {nonPledgeBlockers.length} 项必填规格
+                              </span>
+                            )}
+                          </div>
+                          <div
+                            className="font-serif"
+                            style={{ fontSize: 16, fontWeight: 700, marginTop: 4 }}
+                          >
+                            {draft.spec.title || "未命名草稿"}
+                          </div>
+                          <div style={{ fontSize: 12.5, color: "var(--ink-muted)", marginTop: 3 }}>
+                            更新于 {formatRelativeTime(draft.updatedAt)} ·{" "}
+                            <span className="font-mono">
+                              {draft.spec.gpu.type} ×{draft.spec.gpu.count}
                             </span>
-                          )}
-                        </div>
-                        <div
-                          className="font-serif"
-                          style={{ fontSize: 16, fontWeight: 700, marginTop: 4 }}
-                        >
-                          {draft.spec.title || "未命名草稿"}
-                        </div>
-                        <div style={{ fontSize: 12.5, color: "var(--ink-muted)", marginTop: 3 }}>
-                          更新于 {formatRelativeTime(draft.updatedAt)} ·{" "}
-                          <span className="font-mono">
-                            {draft.spec.gpu.type} ×{draft.spec.gpu.count}
-                          </span>
+                          </div>
                         </div>
                       </div>
 

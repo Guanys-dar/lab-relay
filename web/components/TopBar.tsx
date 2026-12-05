@@ -3,9 +3,9 @@ import {
   Bell,
   ChevronDown,
   Cpu,
+  Feather,
   KeyRound,
   LogOut,
-  Plus,
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { GPU_STATUS_META } from "../lib/format";
@@ -54,10 +54,10 @@ export function TopBar({ route }: { route: AppRoute }) {
               className="brand-btn"
               onClick={() => navigate("/")}
             >
-              <GuildCrest size={30} />
+              <GuildCrest size={38} />
               <div>
                 <div className="brand-title">算力搭子</div>
-                <div className="brand-sub">LAB RELAY · 内部委托厅</div>
+                <div className="brand-sub">冒险家委托厅 · LAB RELAY</div>
               </div>
             </button>
 
@@ -89,7 +89,7 @@ export function TopBar({ route }: { route: AppRoute }) {
                 {hasActiveToken && (
                   <span
                     className="nav-dot-pine"
-                    style={{ opacity: 0.65 }}
+                    style={{ opacity: 0.7 }}
                     title="已配置活跃 Agent 令牌"
                   />
                 )}
@@ -111,16 +111,17 @@ export function TopBar({ route }: { route: AppRoute }) {
               title={liveConnected ? "实时事件流已连接，状态变动自动刷新" : "正在连接实时事件流"}
             >
               <span className={`live-dot ${liveConnected ? "live" : "reconnecting"}`} />
-              <span>{liveConnected ? "实时同步" : "重连中"}</span>
+              <span>{liveConnected ? "已同步" : "重连中"}</span>
             </span>
 
             <button
               type="button"
               className="btn btn-primary"
               onClick={() => navigate("/new")}
+              aria-label="张贴新委托"
             >
-              <Plus size={15} />
-              <span>发布委托</span>
+              <Feather size={14} />
+              <span>张贴委托</span>
             </button>
 
             <div className="user-menu-wrap" ref={menuRef}>
@@ -133,19 +134,31 @@ export function TopBar({ route }: { route: AppRoute }) {
                 aria-label={`用户菜单：${user.displayName}`}
                 title={user.displayName}
               >
-                <UserSealAvatar displayName={user.displayName} seed={user.username} size={32} />
-                <ChevronDown size={14} color="var(--ink-muted)" />
+                <UserSealAvatar
+                  displayName={user.displayName}
+                  seed={user.username}
+                  size={34}
+                  brassRing
+                />
+                <ChevronDown size={14} color="var(--brass-dark)" />
               </button>
 
               {menuOpen && (
                 <div className="user-dropdown" role="menu">
                   <div className="user-dropdown-head">
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 6,
+                      }}
+                    >
                       <strong style={{ fontSize: 14, color: "var(--ink-primary)" }}>
                         {user.displayName}
                       </strong>
                       <span className={`pill ${user.role === "admin" ? "pill-brass" : "pill-muted"}`}>
-                        {user.role === "admin" ? "管理员" : "成员"}
+                        {user.role === "admin" ? "协会执事" : "协会成员"}
                       </span>
                     </div>
                     {user.title && (
@@ -164,7 +177,7 @@ export function TopBar({ route }: { route: AppRoute }) {
                       }}
                     >
                       <span className={`live-dot ${liveConnected ? "live" : "reconnecting"}`} />
-                      <span>{liveConnected ? "实时同步正常" : "实时连接重试中"}</span>
+                      <span>{liveConnected ? "大厅实时同步正常" : "实时连接重试中"}</span>
                     </div>
                   </div>
 
@@ -177,7 +190,7 @@ export function TopBar({ route }: { route: AppRoute }) {
                     }}
                   >
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                      <Cpu size={14} color="var(--ink-muted)" />
+                      <Cpu size={14} color="var(--brass-dark)" />
                       <span>我的算力状态</span>
                     </span>
                     {primaryGpu ? (
@@ -198,7 +211,7 @@ export function TopBar({ route }: { route: AppRoute }) {
                     }}
                   >
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                      <Bell size={14} color="var(--ink-muted)" />
+                      <Bell size={14} color="var(--brass-dark)" />
                       <span>通知 Webhook 设置</span>
                     </span>
                   </button>

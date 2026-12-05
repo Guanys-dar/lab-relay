@@ -22,7 +22,13 @@ import {
 import { api, formatApiError } from "../api";
 import { useApp } from "../context/AppContext";
 import { CodeBlock } from "../components/CodeBlock";
-import { BrassPin, WaxSeal } from "../components/GuildSvg";
+import {
+  BrassPin,
+  InkStamp,
+  QuestRankCrest,
+  ReuseRibbon,
+  WaxSeal,
+} from "../components/GuildSvg";
 import { QuestActionDesk } from "../components/QuestActionDesk";
 import {
   copyToClipboard,
@@ -208,139 +214,141 @@ export function QuestDetailPage({ questId }: { questId: string }) {
 
       {/* Main Responsive Grid: Desktop 2-col unified scroll; Mobile (<1024px) Head -> Action Desk -> Body */}
       <div className="detail-layout">
-        {/* Slot 1: Scroll Header + 4-Column Metric Ledger */}
-        <section className="detail-head-slot scroll-top-sheet">
-          <BrassPin className="scroll-pin-left" />
-          <BrassPin className="scroll-pin-right" />
+        {/* Slot 1: Turned-Oak Top Rod + Scroll Header + 4-Column Metric Ledger */}
+        <section className="detail-head-slot">
+          <div className="scroll-rod" aria-hidden="true" />
+          <div className="scroll-top-sheet">
+            <BrassPin className="scroll-pin-left" size={20} />
+            <BrassPin className="scroll-pin-right" size={20} />
 
-          <div className="scroll-header">
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-                <span className="font-mono" style={{ fontSize: 12.5, fontWeight: 600, color: "var(--ink-muted)" }}>
-                  {quest.id}
-                </span>
-                <span className="pill pill-muted">
-                  {isDirected
-                    ? `仅委托人与 ${targetUser?.displayName || "指定冒险者"} 可见`
-                    : "仅协会内部可见"}
-                </span>
-                {isDirected && <span className="pill pill-slate">指名</span>}
-                {reusesEnvId && (
-                  <button
-                    type="button"
-                    className="pill pill-brass"
-                    style={{ cursor: "pointer" }}
-                    onClick={() => navigate(questPath(reusesEnvId))}
+            <div className="scroll-header">
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 7 }}>
+                  <QuestRankCrest gpuHours={getQuestGpuHours(quest.spec.gpu)} size="lg" />
+                  <span
+                    className="font-mono"
+                    style={{ fontSize: 13, fontWeight: 700, color: "var(--ink-muted)" }}
                   >
-                    <Layers size={11} />
-                    <span>沿用 {reusesEnvId} 环境 ↗</span>
-                  </button>
-                )}
-                {(match.bestMatch?.datasetCache.cachedHits.length ?? 0) > 0 && (
-                  <span className="pill pill-pine">
-                    <HardDrive size={11} />
-                    <span>
-                      {match.bestMatch?.datasetCache.allPublicCached
-                        ? "数据免下载"
-                        : "本地已有数据"}
-                    </span>
+                    {quest.id}
                   </span>
-                )}
-              </div>
+                  <span className="pill pill-muted">
+                    {isDirected
+                      ? `仅委托人与 ${targetUser?.displayName || "指定冒险者"} 可见`
+                      : "仅协会内部可见"}
+                  </span>
+                  {isDirected && <span className="pill pill-slate">指名</span>}
+                  {reusesEnvId && (
+                    <ReuseRibbon
+                      label={`沿用 ${reusesEnvId} 环境 ↗`}
+                      title={`跳转至父单 ${reusesEnvId}`}
+                      onClick={() => navigate(questPath(reusesEnvId))}
+                    />
+                  )}
+                  {(match.bestMatch?.datasetCache.cachedHits.length ?? 0) > 0 && (
+                    <InkStamp
+                      label={
+                        match.bestMatch?.datasetCache.allPublicCached
+                          ? "数据免下载"
+                          : "本地已备"
+                      }
+                    />
+                  )}
+                </div>
 
-              <h1 className="scroll-title">{quest.spec.title}</h1>
-              <p className="scroll-goal">{quest.spec.goal}</p>
+                <h1 className="scroll-title">{quest.spec.title}</h1>
+                <p className="scroll-goal">{quest.spec.goal}</p>
 
-              <div className="scroll-meta-people">
-                <span>
-                  委托人 <strong style={{ color: "var(--ink-primary)" }}>{quest.ownerName || "同门"}</strong>
-                </span>
-                <span>
-                  {quest.publishedAt
-                    ? `${formatDateTime(quest.publishedAt)} 发布`
-                    : `草稿 · ${formatDateTime(quest.updatedAt)} 保存`}
-                </span>
-                {quest.assigneeName && (
+                <div className="scroll-meta-people">
                   <span>
-                    冒险者{" "}
-                    <strong style={{ color: "var(--ink-primary)" }}>{quest.assigneeName}</strong>
+                    委托人 <strong style={{ color: "var(--ink-primary)" }}>{quest.ownerName || "同门"}</strong>
                   </span>
-                )}
-                {quest.spec.revision > 1 && (
-                  <span className="font-mono">修订版 r{quest.spec.revision}</span>
-                )}
+                  <span>
+                    {quest.publishedAt
+                      ? `${formatDateTime(quest.publishedAt)} 张贴`
+                      : `草稿 · ${formatDateTime(quest.updatedAt)} 保存`}
+                  </span>
+                  {quest.assigneeName && (
+                    <span>
+                      冒险者{" "}
+                      <strong style={{ color: "var(--ink-primary)" }}>{quest.assigneeName}</strong>
+                    </span>
+                  )}
+                  {quest.spec.revision > 1 && (
+                    <span className="font-mono">修订版 r{quest.spec.revision}</span>
+                  )}
+                </div>
               </div>
+
+              <WaxSeal
+                state={quest.state}
+                flags={quest.flags}
+                phase={quest.phase}
+                size="lg"
+              />
             </div>
 
-            <WaxSeal
-              state={quest.state}
-              flags={quest.flags}
-              phase={quest.phase}
-              size="lg"
-            />
-          </div>
+            {/* 4-Column Metric Ledger */}
+            <div className="metric-ledger-4">
+              <div className="metric-ledger-col">
+                <div className="ledger-label">算力需求</div>
+                <div className="metric-main">
+                  {quest.spec.gpu.type}{" "}
+                  <span className="nowrap">×{quest.spec.gpu.count}</span>
+                </div>
+                <div className="metric-sub">
+                  每卡 <span className="font-mono nowrap">≥{quest.spec.gpu.vramGb} GB</span> · 磁盘{" "}
+                  <span className="font-mono nowrap">{formatDiskGb(quest.spec.gpu.diskGb)}</span>
+                </div>
+              </div>
 
-          {/* 4-Column Metric Ledger */}
-          <div className="metric-ledger-4">
-            <div className="metric-ledger-col">
-              <div className="ledger-label">算力需求</div>
-              <div className="metric-main">
-                {quest.spec.gpu.type}{" "}
-                <span className="nowrap">×{quest.spec.gpu.count}</span>
+              <div className="metric-ledger-col">
+                <div className="ledger-label">预估卡时</div>
+                <div className="metric-main">
+                  <span className="nowrap">{getQuestGpuHours(quest.spec.gpu)} 卡时</span>
+                </div>
+                <div className="metric-sub">
+                  <span className="nowrap">
+                    约 <span className="font-mono">{quest.spec.gpu.estHours}h</span>（上限{" "}
+                    <span className="font-mono">{quest.spec.gpu.maxHours}h</span>）
+                  </span>{" "}
+                  ·{" "}
+                  <span
+                    className="nowrap"
+                    style={{
+                      display: "inline-block",
+                      color: quest.spec.gpu.resumable ? "var(--pine)" : "var(--ink-secondary)",
+                    }}
+                  >
+                    {quest.spec.gpu.resumable ? "可断点续跑" : "需连续运行"}
+                  </span>
+                </div>
               </div>
-              <div className="metric-sub">
-                每卡 <span className="font-mono nowrap">≥{quest.spec.gpu.vramGb} GB</span> · 磁盘{" "}
-                <span className="font-mono nowrap">{formatDiskGb(quest.spec.gpu.diskGb)}</span>
-              </div>
-            </div>
 
-            <div className="metric-ledger-col">
-              <div className="ledger-label">预估卡时</div>
-              <div className="metric-main">
-                <span className="nowrap">{getQuestGpuHours(quest.spec.gpu)} 卡时</span>
-              </div>
-              <div className="metric-sub">
-                <span className="nowrap">
-                  约 <span className="font-mono">{quest.spec.gpu.estHours}h</span>（上限{" "}
-                  <span className="font-mono">{quest.spec.gpu.maxHours}h</span>）
-                </span>{" "}
-                ·{" "}
-                <span
-                  className="nowrap"
-                  style={{
-                    display: "inline-block",
-                    color: quest.spec.gpu.resumable ? "var(--pine)" : "var(--ink-secondary)",
-                  }}
+              <div className="metric-ledger-col">
+                <div className="ledger-label">期限与人工投入</div>
+                <div
+                  className="metric-main"
+                  style={
+                    deadline.urgent && quest.state !== "done" && quest.state !== "cancelled"
+                      ? { color: "var(--crimson)" }
+                      : undefined
+                  }
                 >
-                  {quest.spec.gpu.resumable ? "可断点续跑" : "需连续运行"}
-                </span>
+                  <span className="nowrap">{deadline.label}</span>
+                </div>
+                <div className="metric-sub">
+                  {quest.spec.gpu.humanEffort || "按命令启动并提交结果"}
+                </div>
               </div>
-            </div>
 
-            <div className="metric-ledger-col">
-              <div className="ledger-label">期限与人工投入</div>
-              <div
-                className="metric-main"
-                style={
-                  deadline.urgent && quest.state !== "done" && quest.state !== "cancelled"
-                    ? { color: "var(--crimson)" }
-                    : undefined
-                }
-              >
-                <span className="nowrap">{deadline.label}</span>
-              </div>
-              <div className="metric-sub">
-                {quest.spec.gpu.humanEffort || "按命令启动并提交结果"}
-              </div>
-            </div>
-
-            <div className="metric-ledger-col">
-              <div className="ledger-label">交付与谢礼</div>
-              <div className="metric-main">
-                {DELIVER_KIND_LABELS[quest.spec.deliver.kind]}
-              </div>
-              <div className="metric-sub">
-                {quest.spec.thanks || "同门互助，结案留念"}
+              <div className="metric-ledger-col">
+                <div className="ledger-label">交付与谢礼</div>
+                <div className="metric-main">
+                  {DELIVER_KIND_LABELS[quest.spec.deliver.kind]}
+                </div>
+                <div className="metric-sub">
+                  {quest.spec.thanks || "同门互助，结案留念"}
+                </div>
               </div>
             </div>
           </div>
@@ -359,8 +367,9 @@ export function QuestDetailPage({ questId }: { questId: string }) {
           />
         </aside>
 
-        {/* Slot 3: Delivery Receipt + 6-Section Scroll Body + Timeline */}
-        <section className="detail-scroll-body scroll-body-sheet">
+        {/* Slot 3: Delivery Receipt + 6-Section Scroll Body + Timeline + Turned-Oak Bottom Rod */}
+        <section className="detail-scroll-body">
+          <div className="scroll-body-sheet">
           {/* Delivery Receipt (when submitted or drafted) */}
           {quest.submission && (
             <div className={`receipt-card ${subAllPassed ? "" : "partial"}`}>
@@ -373,14 +382,15 @@ export function QuestDetailPage({ questId }: { questId: string }) {
                   gap: 10,
                 }}
               >
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 9 }}>
                   <h2 className="font-serif" style={{ margin: 0, fontSize: 15.5, fontWeight: 700 }}>
-                    {quest.submission.status === "draft" ? "交付草稿回执（待正式提交）" : "交付回执"}
+                    {quest.submission.status === "draft" ? "交付草稿回执（待正式提交）" : "交付核验证书"}
                   </h2>
-                  <span className={`pill ${subAllPassed ? "pill-pine" : "pill-ochre"}`}>
-                    {quest.submission.acceptanceChecks.filter((c) => c.passed).length}/
-                    {quest.submission.acceptanceChecks.length} 项自查通过
-                  </span>
+                  <InkStamp
+                    label={`${quest.submission.acceptanceChecks.filter((c) => c.passed).length}/${quest.submission.acceptanceChecks.length} 项自查通过`}
+                    tone={subAllPassed ? "pine" : "ochre"}
+                    showIcon={false}
+                  />
                 </div>
                 <a
                   href={quest.submission.artifactUrl}
@@ -556,7 +566,9 @@ export function QuestDetailPage({ questId }: { questId: string }) {
                 <div>
                   {quest.spec.acceptance.map((item, idx) => (
                     <div key={idx} className="acceptance-row">
-                      <span className="acceptance-num">{idx + 1}</span>
+                      <span className="acceptance-num">
+                        <span>{idx + 1}</span>
+                      </span>
                       <div>
                         <div style={{ fontWeight: 600, color: "var(--ink-primary)" }}>
                           {item.text}
@@ -720,10 +732,7 @@ export function QuestDetailPage({ questId }: { questId: string }) {
                             </div>
 
                             {viewerHit ? (
-                              <span className="pill pill-pine">
-                                <HardDrive size={11} />
-                                <span>✓ 你的机器本地已有（免下载）</span>
-                              </span>
+                              <InkStamp label="你的机器本地已有（免下载）" />
                             ) : peerOwners.length > 0 ? (
                               <span className="pill pill-slate">
                                 {peerOwners.slice(0, 2).join("、")} 机器已缓存
@@ -1046,6 +1055,8 @@ export function QuestDetailPage({ questId }: { questId: string }) {
               </form>
             </div>
           )}
+          </div>
+          <div className="scroll-rod" aria-hidden="true" />
         </section>
       </div>
     </main>

@@ -1,9 +1,14 @@
 import { useMemo, useState } from "react";
-import { ArrowRight, Check, Cpu, Plus, Search, X } from "lucide-react";
+import { ArrowRight, Check, Cpu, Feather, Search, X } from "lucide-react";
 import { matchQuestToGpu } from "../../shared";
 import { useApp } from "../context/AppContext";
 import { NoticeCard } from "../components/NoticeCard";
-import { UserSealAvatar } from "../components/GuildSvg";
+import {
+  BrassCornerBracket,
+  BrassPin,
+  StatusGem,
+  UserSealAvatar,
+} from "../components/GuildSvg";
 import { formatDiskGb, GPU_STATUS_META } from "../lib/format";
 import { navigate, questPath } from "../lib/router";
 
@@ -84,7 +89,6 @@ export function BoardPage() {
         return true;
       })
       .sort((a, b) => {
-        // Prioritize active/actionable states subtly, then newest update
         const order: Record<string, number> = {
           reviewing: 1,
           claimed: 2,
@@ -118,12 +122,15 @@ export function BoardPage() {
 
   return (
     <main className="page-shell">
-      {/* Mobile / Tablet compact Turn Banner above the Oak Board */}
+      {/* Mobile / Tablet compact Steward's Memo Slip above the Oak Board */}
       {actionRequiredQuests.length > 0 && (
         <section className="mobile-turn-banner">
-          <div className="parchment-sheet counter-card accent-crimson">
+          <div className="parchment-sheet steward-slip">
+            <BrassPin className="steward-slip-pin" size={22} variant="crimson" />
             <div className="counter-head">
-              <h2 className="counter-title">轮到你处理</h2>
+              <div>
+                <h2 className="counter-title">执事急件 · 轮到你处理</h2>
+              </div>
               <span className="pill pill-crimson-solid">{actionRequiredQuests.length}</span>
             </div>
             <div className="turn-list">
@@ -135,7 +142,10 @@ export function BoardPage() {
                   onClick={() => navigate(questPath(quest.id))}
                 >
                   <div className="turn-item-title">
-                    <span className="font-mono" style={{ fontSize: 11.5, color: "var(--ink-muted)", marginRight: 6 }}>
+                    <span
+                      className="font-mono"
+                      style={{ fontSize: 11.5, color: "var(--ink-muted)", marginRight: 6 }}
+                    >
                       {quest.id}
                     </span>
                     {quest.spec.title}
@@ -149,59 +159,67 @@ export function BoardPage() {
       )}
 
       <div className="board-layout">
-        {/* Left: Framed Natural Oak Quest Board */}
-        <section className="guild-board-frame" aria-label="委托板">
+        {/* Left: Carved Walnut-Oak & Brass Adventurers' Notice Board */}
+        <section className="guild-board-frame" aria-label="协会悬赏委托板">
+          <BrassCornerBracket position="tl" />
+          <BrassCornerBracket position="tr" />
+          <BrassCornerBracket position="bl" />
+          <BrassCornerBracket position="br" />
+
           <div className="guild-board-surface">
-            {/* Compact 2-row Header */}
-            <div className="board-header-row">
-              <div className="board-title-group">
-                <h1 className="board-title">委托板</h1>
-                <span className="board-subtitle">
-                  调通的实验贴在这里，有闲卡的同门接走跑完。
+            {/* Carved Wooden Gilded Plaque */}
+            <div className="board-wood-plaque">
+              <span className="plaque-stud tl" aria-hidden="true" />
+              <span className="plaque-stud tr" aria-hidden="true" />
+              <span className="plaque-stud bl" aria-hidden="true" />
+              <span className="plaque-stud br" aria-hidden="true" />
+
+              <div className="plaque-title-group">
+                <h1 className="plaque-title">协会悬赏委托板</h1>
+                <span className="plaque-sub">
+                  调通的实验贴榜悬赏，空闲算力即揭即跑
                 </span>
               </div>
-              <div className="board-counts">
+
+              <div className="plaque-counts">
                 <button
                   type="button"
-                  className="board-count-btn"
+                  className="plaque-medallion"
                   onClick={() => setFilter("open")}
                 >
                   <span>待接</span>
-                  <span className="board-count-num">{counts.open}</span>
+                  <span className="plaque-medallion-num">{counts.open}</span>
                 </button>
-                <span style={{ color: "rgba(92, 62, 32, 0.35)" }}>·</span>
                 <button
                   type="button"
-                  className="board-count-btn"
+                  className="plaque-medallion"
                   onClick={() => setFilter("claimed")}
                 >
                   <span>进行</span>
-                  <span className="board-count-num">{counts.claimed}</span>
+                  <span className="plaque-medallion-num">{counts.claimed}</span>
                 </button>
-                <span style={{ color: "rgba(92, 62, 32, 0.35)" }}>·</span>
                 <button
                   type="button"
-                  className="board-count-btn"
+                  className="plaque-medallion"
                   onClick={() => setFilter("reviewing")}
                 >
                   <span>待验</span>
-                  <span className="board-count-num">{counts.reviewing}</span>
+                  <span className="plaque-medallion-num">{counts.reviewing}</span>
                 </button>
-                <span style={{ color: "rgba(92, 62, 32, 0.35)" }}>·</span>
                 <button
                   type="button"
-                  className="board-count-btn"
+                  className="plaque-medallion"
                   onClick={() => setFilter("done")}
                 >
                   <span>结案</span>
-                  <span className="board-count-num">{counts.done}</span>
+                  <span className="plaque-medallion-num">{counts.done}</span>
                 </button>
               </div>
             </div>
 
-            {/* Parchment Filter Bar */}
-            <div className="board-filter-bar">
-              <div className="filter-tabs" role="tablist" aria-label="按状态筛选委托">
+            {/* Cork-Mounted Parchment Index Tabs & Brass Search (NO white SaaS toolbar box!) */}
+            <div className="board-cork-controls">
+              <div className="cork-tabs-rail" role="tablist" aria-label="按状态筛选委托">
                 {(
                   [
                     ["all", "全部"],
@@ -218,7 +236,7 @@ export function BoardPage() {
                     type="button"
                     role="tab"
                     aria-selected={filter === key}
-                    className={`filter-tab ${filter === key ? "active" : ""}`}
+                    className={`cork-tab ${filter === key ? "active" : ""}`}
                     onClick={() => setFilter(key)}
                   >
                     {label}
@@ -226,7 +244,7 @@ export function BoardPage() {
                 ))}
               </div>
 
-              <div className="filter-controls">
+              <div className="cork-right-controls">
                 <div className="fit-toggle-wrap">
                   <button
                     type="button"
@@ -234,16 +252,19 @@ export function BoardPage() {
                     onClick={handleToggleFit}
                     aria-pressed={fitMyGpu}
                   >
-                    {fitMyGpu ? <Check size={13} /> : <Cpu size={13} />}
+                    {fitMyGpu ? <Check size={13} /> : <Cpu size={13} color="var(--brass-dark)" />}
                     <span>只看我机器能接的</span>
                     {myGpus.length > 0 && (
                       <span
                         className="font-mono"
                         style={{
                           fontSize: 11.5,
-                          padding: "0 5px",
-                          borderRadius: 99,
-                          background: fitMyGpu ? "rgba(36,102,75,0.14)" : "var(--bg-parchment-tint)",
+                          padding: "1px 6px",
+                          borderRadius: 2,
+                          background: fitMyGpu
+                            ? "rgba(241, 211, 132, 0.24)"
+                            : "rgba(166, 121, 46, 0.14)",
+                          color: fitMyGpu ? "#F8DF95" : "var(--brass-dark)",
                         }}
                       >
                         可接 {eligibleQuestIds.size}
@@ -300,13 +321,13 @@ export function BoardPage() {
               </div>
             </div>
 
-            {/* Notice Cards Grid */}
+            {/* Pinned Parchment Notices Grid */}
             {dataLoading && quests.length === 0 ? (
               <div
                 className="parchment-sheet"
                 style={{ padding: "48px 24px", textAlign: "center", color: "var(--ink-muted)" }}
               >
-                正在从协会账本加载委托…
+                正在从协会账本展开悬赏委托…
               </div>
             ) : filteredQuests.length === 0 ? (
               <div
@@ -345,8 +366,8 @@ export function BoardPage() {
                     className="btn btn-primary btn-sm"
                     onClick={() => navigate("/new")}
                   >
-                    <Plus size={14} />
-                    <span>发布新委托</span>
+                    <Feather size={13} />
+                    <span>张贴新委托</span>
                   </button>
                 </div>
               </div>
@@ -367,19 +388,25 @@ export function BoardPage() {
           </div>
         </section>
 
-        {/* Right: Quiet Sticky Counter */}
+        {/* Right Reception Counter: Steward Memo Slip + Leather-Spined Compute Ledger */}
         <aside className="board-sidebar">
-          {/* Card 1: Your Turn */}
-          <div className="parchment-sheet counter-card accent-crimson turn-counter-desktop">
+          {/* 1. Pinned Crimson-Tack Steward's Memo Slip */}
+          <div className="parchment-sheet steward-slip turn-counter-desktop">
+            <BrassPin className="steward-slip-pin" size={23} variant="crimson" />
             <div className="counter-head">
-              <h2 className="counter-title">轮到你处理</h2>
+              <div>
+                <h2 className="counter-title">执事急件</h2>
+                <div style={{ fontSize: 11.5, color: "var(--ink-muted)", marginTop: 1 }}>
+                  轮到你处理
+                </div>
+              </div>
               {actionRequiredQuests.length > 0 && (
                 <span className="pill pill-crimson-solid">{actionRequiredQuests.length}</span>
               )}
             </div>
             {actionRequiredQuests.length === 0 ? (
               <p style={{ margin: 0, fontSize: 13, color: "var(--ink-muted)", lineHeight: 1.55 }}>
-                当前没有需要你立刻处理的委托。
+                执事台清空 · 眼下没有待你落印的委托。
               </p>
             ) : (
               <div className="turn-list">
@@ -406,24 +433,33 @@ export function BoardPage() {
             )}
           </div>
 
-          {/* Card 2: Idle GPU Glance */}
-          <div className="parchment-sheet counter-card accent-brass">
-            <div className="counter-head">
-              <h2 className="counter-title">空闲算力速览</h2>
+          {/* 2. Leather-Spined Guild Compute Ledger with Woven Bookmark Ribbon */}
+          <div className="parchment-sheet guild-ledger-book">
+            <span className="ledger-bookmark-ribbon" aria-hidden="true" />
+            <span className="ledger-corner-clasp-tr" aria-hidden="true" />
+            <span className="ledger-corner-clasp-br" aria-hidden="true" />
+
+            <div className="counter-head" style={{ paddingRight: 24 }}>
+              <div>
+                <h2 className="counter-title">协会算力名录</h2>
+                <div style={{ fontSize: 11.5, color: "var(--ink-muted)", marginTop: 1 }}>
+                  空闲算力速览
+                </div>
+              </div>
               <button
                 type="button"
                 className="btn btn-ghost btn-xs"
                 style={{ color: "var(--brass-dark)", padding: "0 4px" }}
                 onClick={() => navigate("/gpus")}
               >
-                <span>全部算力</span>
+                <span>全部名录</span>
                 <ArrowRight size={12} />
               </button>
             </div>
 
             {visibleGpus.length === 0 ? (
               <p style={{ margin: "0 0 10px", fontSize: 13, color: "var(--ink-muted)" }}>
-                圈内暂未公开空闲显卡档案。
+                名录中暂未公开空闲显卡档案。
               </p>
             ) : (
               <div>
@@ -441,7 +477,7 @@ export function BoardPage() {
                         }}
                       >
                         <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
-                          <UserSealAvatar displayName={ownerLabel} seed={gpu.userId} size={22} />
+                          <UserSealAvatar displayName={ownerLabel} seed={gpu.userId} size={23} />
                           <strong
                             style={{
                               fontSize: 13,
@@ -453,8 +489,11 @@ export function BoardPage() {
                             {ownerLabel}
                           </strong>
                         </div>
-                        <span className={`pill pill-round pill-${meta.tone}`}>
-                          <span>{meta.icon}</span>
+                        <span
+                          className={`pill pill-round pill-${meta.tone}`}
+                          style={{ gap: 5 }}
+                        >
+                          <StatusGem status={gpu.status} />
                           <span>{meta.short}</span>
                         </span>
                       </div>
@@ -477,18 +516,14 @@ export function BoardPage() {
                           }}
                         >
                           {gpu.cachedDatasets.slice(0, 3).map((ds) => (
-                            <span
-                              key={ds}
-                              className="pill pill-pine font-mono"
-                              style={{ height: 19, fontSize: 11, padding: "0 6px" }}
-                            >
+                            <span key={ds} className="supply-tag">
                               {ds}
                             </span>
                           ))}
                           {gpu.cachedDatasets.length > 3 && (
                             <span
                               className="pill pill-muted font-mono"
-                              style={{ height: 19, fontSize: 11, padding: "0 6px" }}
+                              style={{ height: 20, fontSize: 11, padding: "0 6px" }}
                             >
                               +{gpu.cachedDatasets.length - 3}
                             </span>
@@ -508,7 +543,7 @@ export function BoardPage() {
                 onClick={() => navigate("/gpus#my-gpu")}
               >
                 <Cpu size={13} />
-                <span>{myGpus.length > 0 ? "更新我的空闲状态" : "登记我的显卡与缓存"}</span>
+                <span>{myGpus.length > 0 ? "更新我的算力名录" : "登记我的显卡与缓存"}</span>
               </button>
             </div>
           </div>

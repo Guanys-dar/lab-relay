@@ -1,63 +1,78 @@
-/* Lab Relay v2 — Adventurer's Guild Quest Board Visual Tokens (Light Mode Only) */
+/* Lab Relay v2 — Sunlit Adventurer's Guild Hall Visual Tokens (Strictly Light Mode) */
 
 :root {
   color-scheme: light;
 
-  /* === 1. 墙面、木框与纸张表面 === */
-  --bg-wall: #F3EEE4;
-  --bg-topbar: #FAF7F0;
-  --bg-board: #DECAA4;
-  --bg-board-edge: #CEB589;
-  --bg-parchment: #FDFBF5;
-  --bg-parchment-hover: #FFFEFA;
-  --bg-parchment-tint: #F6F0E3;
-  --bg-ledger: #F2EBD9;
-  --bg-modal: #FFFDF8;
+  /* === 1. 日光协会大厅墙面与纸张表面 === */
+  --bg-wall: #F4ECDD;
+  --bg-wall-sun: #FFFBF0;
+  --bg-wall-shade: #E9DEC9;
+  --bg-topbar: #FAF4E6;
+  --bg-topbar-bottom: #F2E7D1;
 
-  /* === 2. 自然橡木画框 === */
-  --wood-outer: #6B4A2E;
-  --wood-mid: #855D3B;
-  --wood-highlight: #A77E57;
-  --wood-rabbet: #4B321D;
+  --bg-board: #C9A978;
+  --bg-board-edge: #B69260;
+  --bg-parchment: #FCF8EC;
+  --bg-parchment-hover: #FFFDF6;
+  --bg-parchment-tint: #F5ECD8;
+  --bg-ledger: #EFE5CE;
+  --bg-modal: #FEFBF2;
 
-  /* === 3. 墨色与边框层级 === */
-  --ink-primary: #1F1914;
-  --ink-secondary: #564B40;
-  --ink-muted: #847667;
-  --ink-faint: #A89A8A;
-  --border-subtle: #E8DFCE;
-  --border-default: #D8CBB4;
-  --border-strong: #BDA98B;
-  --rule-ink: #2E241C;
+  /* === 2. 立体雕刻胡桃橡木 & 皮革装帧 === */
+  --wood-dark: #432815;
+  --wood-outer: #5C391E;
+  --wood-mid: #7B4F2B;
+  --wood-light: #9E6E42;
+  --wood-highlight: #B88654;
+  --wood-rabbet: #3B2210;
+  --wood-plaque-top: #5B381D;
+  --wood-plaque-bottom: #422713;
+  --leather-spine: #6B3F22;
+  --leather-edge: #4B2A15;
 
-  /* === 4. 协会主色、黄铜五金与语义色 === */
-  --crimson: #9E2B25;
-  --crimson-hover: #83211C;
-  --crimson-soft: #FBF0EE;
-  --crimson-border: #E5B9B4;
+  /* === 3. 墨色与雕版线 === */
+  --ink-primary: #211810;
+  --ink-secondary: #4F4134;
+  --ink-muted: #7B6A58;
+  --ink-faint: #9E8E7B;
+  --border-subtle: #E6D9C0;
+  --border-default: #D2C0A0;
+  --border-strong: #B49A72;
+  --rule-ink: #342417;
+  --rule-gold: rgba(166, 121, 46, 0.38);
 
-  --brass: #A67C37;
-  --brass-bright: #C9A055;
-  --brass-dark: #6E4F1E;
-  --brass-soft: #F8F1E1;
-  --brass-border: #DFC896;
+  /* === 4. 协会朱砂、古铜鎏金与宝石语义色 === */
+  --crimson: #9E2620;
+  --crimson-bright: #BA342C;
+  --crimson-hover: #821D18;
+  --crimson-deep: #651410;
+  --crimson-soft: #FBEFEA;
+  --crimson-border: #E0AEAA;
 
-  --pine: #24664B;
-  --pine-hover: #1C513B;
-  --pine-soft: #EBF5F0;
-  --pine-border: #AED3C2;
+  --brass: #A6792E;
+  --brass-bright: #D6AE5A;
+  --brass-gold: #F1D384;
+  --brass-dark: #6B4916;
+  --brass-soft: #F9F0DA;
+  --brass-border: #D9BC7E;
 
-  --slate: #2E5673;
-  --slate-soft: #EDF3F7;
-  --slate-border: #B5CBD9;
+  --pine: #1F6347;
+  --pine-bright: #2F8B65;
+  --pine-hover: #174D37;
+  --pine-soft: #EAF5EF;
+  --pine-border: #A3CEBA;
 
-  --ochre: #B56A1B;
-  --ochre-soft: #FDF4E6;
-  --ochre-border: #E8C796;
+  --slate: #295270;
+  --slate-soft: #ECF2F7;
+  --slate-border: #AFC6D7;
 
-  --teal-wax: #2B5E63;
-  --teal-soft: #EAF3F4;
-  --teal-border: #B3CFD2;
+  --ochre: #B06316;
+  --ochre-soft: #FDF3E3;
+  --ochre-border: #E6C18B;
+
+  --teal-wax: #245B61;
+  --teal-soft: #E9F3F4;
+  --teal-border: #AECBD0;
 
   /* === 5. 字体家族 === */
   --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", Georgia, serif;
@@ -68,16 +83,18 @@
   --radius-card: 2px;
   --radius-sm: 4px;
   --radius-md: 6px;
-  --radius-board: 8px;
+  --radius-board: 6px;
   --radius-pill: 999px;
 
-  /* === 7. 暖褐调层次阴影（严禁纯黑脏影） === */
-  --shadow-board: inset 0 2px 12px rgba(46, 30, 14, 0.24), 0 6px 24px rgba(46, 32, 18, 0.12);
-  --shadow-card: 0 1px 2px rgba(46, 32, 18, 0.16), 0 4px 10px rgba(46, 32, 18, 0.08);
-  --shadow-card-hover: 0 2px 5px rgba(46, 32, 18, 0.18), 0 10px 22px rgba(46, 32, 18, 0.14);
-  --shadow-scroll: 0 1px 3px rgba(46, 32, 18, 0.08), 0 8px 24px rgba(46, 32, 18, 0.07);
-  --shadow-desk: 0 1px 2px rgba(46, 32, 18, 0.09), 0 4px 14px rgba(46, 32, 18, 0.06);
-  --shadow-modal: 0 16px 48px rgba(34, 22, 10, 0.22), 0 2px 8px rgba(34, 22, 10, 0.10);
+  /* === 7. 物理立体层次阴影（全暖棕基色，零纯黑脏影） === */
+  --shadow-board-outer: 0 12px 32px rgba(48, 28, 12, 0.18), 0 3px 8px rgba(48, 28, 12, 0.14);
+  --shadow-board-inset: inset 0 4px 16px rgba(42, 22, 8, 0.36), inset 0 0 28px rgba(58, 34, 14, 0.20);
+  --shadow-notice: 0 2px 4px rgba(42, 24, 10, 0.22), 0 8px 18px rgba(42, 24, 10, 0.14);
+  --shadow-notice-hover: 0 6px 12px rgba(42, 24, 10, 0.24), 0 16px 30px rgba(42, 24, 10, 0.18);
+  --shadow-scroll: 0 3px 8px rgba(46, 28, 12, 0.11), 0 14px 32px rgba(46, 28, 12, 0.09);
+  --shadow-desk: 0 2px 6px rgba(46, 28, 12, 0.10), 0 6px 16px rgba(46, 28, 12, 0.06);
+  --shadow-ledger-book: 0 4px 14px rgba(46, 28, 12, 0.15), 0 1px 3px rgba(46, 28, 12, 0.12);
+  --shadow-modal: 0 18px 48px rgba(34, 20, 8, 0.26), 0 3px 10px rgba(34, 20, 8, 0.12);
 
   /* === 8. 内联 SVG 微纤维噪点 === */
   --noise-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");

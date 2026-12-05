@@ -276,22 +276,26 @@ npm run cli -- run LR-0001`;
 
   return (
     <main className="page-shell-narrow">
-      <div style={{ marginBottom: 20 }}>
-        <h1 className="font-serif" style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>
-          接入 Agent 与通知设置
-        </h1>
-        <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--ink-secondary)" }}>
-          为你的 Claude Code / Cursor / Codex / Antigravity 生成个人令牌，配置 CLI、MCP 与飞书异步通知。
-        </p>
+      <div className="board-wood-plaque" style={{ marginBottom: 20 }}>
+        <span className="plaque-stud tl" aria-hidden="true" />
+        <span className="plaque-stud tr" aria-hidden="true" />
+        <span className="plaque-stud bl" aria-hidden="true" />
+        <span className="plaque-stud br" aria-hidden="true" />
+        <div className="plaque-title-group">
+          <h1 className="plaque-title">随行 Agent 接入与通知</h1>
+          <span className="plaque-sub">
+            为你的 Claude Code / Cursor / Codex / Antigravity 签发个人通行令牌，接入 CLI、MCP 与飞书异步通知
+          </span>
+        </div>
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
         {/* Card 1: Personal Access Tokens */}
-        <section className="parchment-sheet" style={{ padding: "20px 22px" }}>
+        <section className="parchment-sheet" style={{ padding: "20px 22px", borderTop: "3.5px solid var(--brass)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
             <KeyRound size={17} color="var(--brass-dark)" />
             <h2 className="font-serif" style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
-              个人访问令牌（Personal Access Tokens）
+              随行 Agent 令牌（通行印信）
             </h2>
           </div>
           <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--ink-secondary)" }}>
@@ -525,7 +529,7 @@ npm run cli -- run LR-0001`;
         </section>
 
         {/* Card 4: Webhook Manager */}
-        <section id="webhooks" className="parchment-sheet" style={{ padding: "20px 22px" }}>
+        <section id="webhooks" className="parchment-sheet" style={{ padding: "20px 22px", borderTop: "3.5px solid var(--crimson)" }}>
           <div
             style={{
               display: "flex",
@@ -539,7 +543,7 @@ npm run cli -- run LR-0001`;
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Bell size={17} color="var(--crimson)" />
               <h2 className="font-serif" style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
-                异步通知（飞书 / 通用 Webhook）
+                飞书信鸽与 Webhook 异步通知
               </h2>
             </div>
             <button

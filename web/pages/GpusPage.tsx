@@ -20,7 +20,7 @@ import {
 } from "../../shared";
 import { api, formatApiError } from "../api";
 import { useApp } from "../context/AppContext";
-import { UserSealAvatar } from "../components/GuildSvg";
+import { InkStamp, StatusGem, UserSealAvatar } from "../components/GuildSvg";
 import {
   copyToClipboard,
   formatDiskGb,
@@ -252,29 +252,22 @@ export function GpusPage() {
 
   return (
     <main className="page-shell">
-      {/* Page Header */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "flex-end",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: 12,
-          marginBottom: 16,
-        }}
-      >
-        <div>
-          <h1 className="font-serif" style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>
-            空闲算力
-          </h1>
-          <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--ink-secondary)" }}>
-            查看同门机器的实时忙闲状态与本地已缓存公共数据集，减少无谓下载与反复沟通。
-          </p>
+      {/* Carved Wooden Gilded Page Header Plaque */}
+      <div className="board-wood-plaque" style={{ marginBottom: 16 }}>
+        <span className="plaque-stud tl" aria-hidden="true" />
+        <span className="plaque-stud tr" aria-hidden="true" />
+        <span className="plaque-stud bl" aria-hidden="true" />
+        <span className="plaque-stud br" aria-hidden="true" />
+        <div className="plaque-title-group">
+          <h1 className="plaque-title">协会算力与补给名录</h1>
+          <span className="plaque-sub">
+            查看同门机器的实时忙闲状态与本地已缓存公共数据集，减少无谓下载与反复沟通
+          </span>
         </div>
 
         <button
           type="button"
-          className="btn btn-brass-outline btn-sm"
+          className="btn btn-brass btn-sm"
           onClick={() => {
             const el = document.getElementById("my-gpu");
             if (el) el.scrollIntoView({ behavior: "smooth" });
@@ -405,9 +398,9 @@ export function GpusPage() {
 
                     <span
                       className={`pill pill-round pill-${meta.tone}`}
-                      style={{ height: 26, padding: "0 11px", fontSize: 12.5, fontWeight: 600 }}
+                      style={{ height: 27, padding: "0 11px", fontSize: 12.5, fontWeight: 600, gap: 6 }}
                     >
-                      <span>{meta.icon}</span>
+                      <StatusGem status={gpu.status} />
                       <span>{meta.label}</span>
                     </span>
                   </div>
@@ -465,7 +458,7 @@ export function GpusPage() {
                           <button
                             key={ds}
                             type="button"
-                            className="dataset-chip dataset-chip-btn"
+                            className="supply-tag supply-tag-btn"
                             title={`按 ${ds} 筛选`}
                             onClick={() => setDatasetQuery(ds)}
                           >
@@ -529,9 +522,7 @@ export function GpusPage() {
                                 {quest.spec.title}
                               </span>
                               {match.datasetCache.cachedHits.length > 0 && (
-                                <span className="pill pill-pine">
-                                  ✓ {match.datasetCache.cachedHits[0]} 本地已有
-                                </span>
+                                <InkStamp label={`${match.datasetCache.cachedHits[0]} 本地已有`} showIcon={false} />
                               )}
                             </div>
                             <span
@@ -558,9 +549,11 @@ export function GpusPage() {
           )}
         </section>
 
-        {/* Right Column: My GPU Control Panel */}
-        <aside id="my-gpu" style={{ position: "sticky", top: 80 }}>
-          <div className="parchment-sheet counter-card accent-brass" style={{ padding: 18 }}>
+        {/* Right Column: Leather-Spined Personal Compute Registry */}
+        <aside id="my-gpu" style={{ position: "sticky", top: 84 }}>
+          <div className="parchment-sheet guild-ledger-book" style={{ padding: "18px 18px 18px 26px" }}>
+            <span className="ledger-corner-clasp-tr" aria-hidden="true" />
+            <span className="ledger-corner-clasp-br" aria-hidden="true" />
             <div
               style={{
                 display: "flex",
@@ -629,7 +622,7 @@ export function GpusPage() {
                       className={`gpu-status-btn ${active ? `active-${meta.tone}` : ""}`}
                       onClick={() => void handleQuickStatus(st)}
                     >
-                      <span>{meta.icon}</span>
+                      <StatusGem status={st} />
                       <span>{meta.label}</span>
                     </button>
                   );
@@ -754,7 +747,7 @@ export function GpusPage() {
                 {form.cachedDatasets.length > 0 && (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginBottom: 6 }}>
                     {form.cachedDatasets.map((ds) => (
-                      <span key={ds} className="dataset-chip">
+                      <span key={ds} className="supply-tag">
                         <span>{ds}</span>
                         <button
                           type="button"

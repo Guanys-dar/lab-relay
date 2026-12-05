@@ -1,5 +1,5 @@
-import { HardDrive, Layers } from "lucide-react";
-import type { GpuProfile, Quest, User } from "../../shared";
+import { Calendar, Clock, Cpu, Database } from "lucide-react";
+import { getQuestGpuHours, type GpuProfile, type Quest, type User } from "../../shared";
 import {
   CLAIM_PLAN_LABELS,
   evaluateViewerQuestMatch,
@@ -12,7 +12,14 @@ import {
   RETURN_CATEGORY_LABELS,
 } from "../lib/format";
 import { navigate, questPath } from "../lib/router";
-import { BrassPin, WaxSeal } from "./GuildSvg";
+import {
+  BrassPin,
+  getQuestRank,
+  InkStamp,
+  QuestRankCrest,
+  ReuseRibbon,
+  WaxSeal,
+} from "./GuildSvg";
 
 export function NoticeCard({
   quest,
@@ -31,6 +38,8 @@ export function NoticeCard({
   const match = evaluateViewerQuestMatch(quest, myGpus, allGpus);
   const deadline = formatDeadline(quest.spec.deadline);
   const datasetSummary = formatDatasetLedgerSummary(quest);
+  const gpuHours = getQuestGpuHours(quest.spec.gpu);
+  const rank = getQuestRank(gpuHours);
 
   const isDirected = quest.spec.mode === "directed";
   const targetUser = isDirected
@@ -50,7 +59,6 @@ export function NoticeCard({
     Boolean(match.bestMatch?.hardwareFit) &&
     (!isDirected || quest.spec.targetUserId === viewer.id);
 
-  // Compact human effort snippet without clutter
   const shortEffort = quest.spec.gpu.humanEffort
     ? quest.spec.gpu.humanEffort.replace(/（.*?）/g, "").replace(/\(.*?\)/g, "").trim()
     : "";
@@ -68,11 +76,20 @@ export function NoticeCard({
         }
       }}
     >
-      <BrassPin className="notice-card-pin" />
+      {/* S-rank heavy commissions get twin brass corner pins; A/B/C get single center 24px brass pin */}
+      {rank.tier === "S" ? (
+        <>
+          <BrassPin className="notice-card-pin-left" size={22} />
+          <BrassPin className="notice-card-pin-right" size={22} />
+        </>
+      ) : (
+        <BrassPin className="notice-card-pin" size={24} />
+      )}
 
-      {/* Zone 1: ID + High-Signal Badges + Turn Tag */}
+      {/* Zone 1: Guild Rank Crest + Monospace ID + Guild Ribbons & Woodblock Stamps */}
       <div className="notice-zone-1">
         <div className="notice-meta-left">
+          <QuestRankCrest gpuHours={gpuHours} size="sm" />
           <span className="notice-id">{quest.id}</span>
           {isDirected && (
             <span
@@ -83,25 +100,19 @@ export function NoticeCard({
             </span>
           )}
           {reusesEnv && (
-            <span
-              className="pill pill-brass"
+            <ReuseRibbon
+              label="复用环境"
               title={`复用 ${quest.reusesEnvFrom ?? quest.parentQuestId} 环境`}
-            >
-              <Layers size={11} />
-              <span>复用环境</span>
-            </span>
+            />
           )}
           {cacheHitCount > 0 ? (
-            <span className="pill pill-pine">
-              <HardDrive size={11} />
-              <span>{allPublicCached ? "数据免下载" : "本地已有数据"}</span>
-            </span>
+            <InkStamp label={allPublicCached ? "数据免下载" : "本地已备"} />
           ) : hasPeerCache ? (
             <span
               className="pill pill-muted"
               title={`${match.peerCachedOwners.join("、")} 本地已有缓存`}
             >
-              圈内已有缓存
+              圈内有缓存
             </span>
           ) : null}
         </div>
@@ -112,10 +123,13 @@ export function NoticeCard({
       <h3 className="notice-title">{quest.spec.title}</h3>
       <p className="notice-goal">{quest.spec.goal}</p>
 
-      {/* Zone 3: 2x2 Zero-Truncation Spec Ledger */}
+      {/* Zone 3: Illuminated Thin-Rule 2x2 Ledger (NO Grey Jira Box, ZERO Truncation) */}
       <div className="notice-ledger">
         <div className="notice-ledger-cell">
-          <div className="ledger-label">算力需求</div>
+          <div className="ledger-label">
+            <Cpu size={11} color="var(--brass)" />
+            <span>算力需求</span>
+          </div>
           <div className="ledger-value">
             {quest.spec.gpu.type}{" "}
             <span className="nowrap">×{quest.spec.gpu.count}</span>
@@ -123,17 +137,25 @@ export function NoticeCard({
         </div>
 
         <div className="notice-ledger-cell">
-          <div className="ledger-label">预估卡时 / 续跑</div>
+          <div className="ledger-label">
+            <Clock size={11} color="var(--brass)" />
+            <span>预估卡时 / 续跑</span>
+          </div>
           <div className="ledger-value">
             <span className="nowrap">{formatGpuHours(quest)}</span>
-            <span className={`ledger-inline-tag ${quest.spec.gpu.resumable ? "pine" : "muted"}`}>
+            <span
+              className={`ledger-inline-tag nowrap ${quest.spec.gpu.resumable ? "pine" : "muted"}`}
+            >
               {quest.spec.gpu.resumable ? "可续跑" : "单次跑完"}
             </span>
           </div>
         </div>
 
         <div className="notice-ledger-cell">
-          <div className="ledger-label">数据体量</div>
+          <div className="ledger-label">
+            <Database size={11} color="var(--brass)" />
+            <span>数据体量</span>
+          </div>
           <div className="ledger-value">
             <span>{datasetSummary.primary}</span>
             {datasetSummary.sizeText && (
@@ -159,7 +181,10 @@ export function NoticeCard({
         </div>
 
         <div className="notice-ledger-cell">
-          <div className="ledger-label">期限 / 人工投入</div>
+          <div className="ledger-label">
+            <Calendar size={11} color="var(--brass)" />
+            <span>期限 / 人工投入</span>
+          </div>
           <div className="ledger-value">
             <span
               className="nowrap"
@@ -188,7 +213,7 @@ export function NoticeCard({
         </div>
       </div>
 
-      {/* Zone 4: Conditional 1-line Dynamic Strip */}
+      {/* Zone 4: Conditional Compact Progress / Status Strip */}
       {isNormalClaimed && (
         <div className="notice-zone-4">
           <div className="progress-strip">
@@ -225,7 +250,7 @@ export function NoticeCard({
             style={{
               background: "var(--crimson-soft)",
               border: "1px solid var(--crimson-border)",
-              borderRadius: 3,
+              borderRadius: 2,
               padding: "4px 8px",
               fontSize: 11.5,
               color: "var(--crimson)",
@@ -244,7 +269,7 @@ export function NoticeCard({
             style={{
               background: "var(--ochre-soft)",
               border: "1px solid var(--ochre-border)",
-              borderRadius: 3,
+              borderRadius: 2,
               padding: "4px 8px",
               fontSize: 11.5,
               color: "var(--ochre)",
@@ -258,17 +283,17 @@ export function NoticeCard({
 
       {viewerCanTakeOpen && match.bestGpu && (
         <div className="notice-zone-4">
-          <div style={{ fontSize: 11.5, color: "var(--pine)", fontWeight: 500, lineHeight: 1.35 }}>
+          <div style={{ fontSize: 11.5, color: "var(--pine)", fontWeight: 600, lineHeight: 1.35 }}>
             ✓ 你的{" "}
             <span className="font-mono nowrap">
               {match.bestGpu.gpuCount}×{match.bestGpu.gpuModel}
             </span>{" "}
-            可直接接取
+            可直接揭榜接取
           </div>
         </div>
       )}
 
-      {/* Zone 5: Publisher / Assignee + Organic Wax Seal */}
+      {/* Zone 5: Publisher / Assignee + 54px Sculpted 3D Wax Seal */}
       <div className="notice-zone-5">
         <div className="notice-people">
           <div>
@@ -289,7 +314,7 @@ export function NoticeCard({
             ) : quest.state === "draft" ? (
               <>草稿 · {formatRelativeTime(quest.updatedAt)}保存</>
             ) : (
-              <>{formatRelativeTime(quest.publishedAt || quest.createdAt)}发布</>
+              <>{formatRelativeTime(quest.publishedAt || quest.createdAt)}张贴</>
             )}
           </div>
         </div>

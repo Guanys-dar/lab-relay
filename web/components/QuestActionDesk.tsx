@@ -322,7 +322,7 @@ export function QuestActionDesk({
 
   return (
     <>
-      {/* 5-step Phase Stepper */}
+      {/* 5-step Compass-Diamond Milestone Trail */}
       <div className="parchment-sheet phase-stepper" aria-label="委托流转阶段">
         {STEPPER_ITEMS.map((item, idx) => {
           const isDone = stepper.allDone || idx < stepper.activeIdx;
@@ -340,14 +340,16 @@ export function QuestActionDesk({
 
           return (
             <div key={item.key} className={stepClass}>
-              <span className="phase-circle">
-                {isDone ? (
-                  <Check size={12} />
-                ) : isCurrent && stepper.isReturned ? (
-                  "!"
-                ) : (
-                  idx + 1
-                )}
+              <span className="phase-diamond">
+                <span>
+                  {isDone ? (
+                    <Check size={11} />
+                  ) : isCurrent && stepper.isReturned ? (
+                    "!"
+                  ) : (
+                    idx + 1
+                  )}
+                </span>
               </span>
               <span className="phase-label">{item.label}</span>
             </div>
