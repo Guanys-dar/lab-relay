@@ -2426,10 +2426,10 @@ button {
   width: 300px;
 }
 
-.gpus-layout {
+.gpus-cards-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  gap: 24px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
+  gap: 16px;
   align-items: start;
 }
 
@@ -2446,6 +2446,26 @@ button {
   z-index: 0;
 }
 
+.gpu-own-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 9px 11px;
+  border-radius: 3px;
+  background: rgba(166, 121, 46, 0.085);
+  border: 1px solid var(--brass-border);
+}
+
+.gpu-status-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
 .gpu-spec-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2457,53 +2477,64 @@ button {
   margin: 12px 0;
 }
 
-.gpu-status-2x2 {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+/* === Board Agent-Pushed Drafts Strip === */
+.board-drafts-strip {
+  padding: 12px 15px;
+  margin-bottom: 14px;
+  border-left: 4px solid var(--brass);
+}
+
+.board-drafts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 9px;
+}
+
+.board-drafts-list {
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
-.gpu-status-btn {
-  padding: 9px 10px;
-  border-radius: 3px;
-  border: 1px solid var(--border-strong);
-  background: linear-gradient(180deg, #FFFDF8 0%, #F3E9D4 100%);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink-secondary);
-  display: flex;
+.board-draft-chip {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
-}
-
-.gpu-status-btn:hover {
-  border-color: var(--brass);
-}
-
-.gpu-status-btn.active-pine {
-  background: linear-gradient(180deg, #E8F6EF 0%, #D4EDE0 100%);
-  border-color: var(--pine);
-  color: var(--pine);
-}
-
-.gpu-status-btn.active-slate {
-  background: linear-gradient(180deg, #EDF4FA 0%, #DBE9F4 100%);
-  border-color: var(--slate);
-  color: var(--slate);
-}
-
-.gpu-status-btn.active-ochre {
-  background: linear-gradient(180deg, #FEF5E4 0%, #F9E5C1 100%);
-  border-color: var(--ochre);
-  color: var(--ochre);
-}
-
-.gpu-status-btn.active-muted {
-  background: linear-gradient(180deg, #EDE7DA 0%, #DFD6C5 100%);
-  border-color: var(--ink-muted);
+  gap: 8px;
+  max-width: 100%;
+  padding: 7px 11px;
+  border-radius: 3px;
+  border: 1px solid var(--brass-border);
+  background: #FFFDF8;
   color: var(--ink-primary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.board-draft-chip:hover {
+  border-color: var(--crimson);
+  background: #FEF7EA;
+}
+
+.board-draft-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 300px;
+}
+
+.board-draft-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--crimson);
+  flex-shrink: 0;
 }
 
 /* === Filter Tabs (GPUs page) === */
@@ -2538,13 +2569,7 @@ button {
   box-shadow: 0 1px 3px rgba(46, 28, 12, 0.10);
 }
 
-/* === Publish Page === */
-.steps-3-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-
+/* === Roman Numeral Medallion (Home Quickstart) === */
 .roman-medallion {
   width: 24px;
   height: 24px;
@@ -2564,33 +2589,6 @@ button {
 
 .roman-medallion > span {
   transform: rotate(-45deg);
-}
-
-.publish-editor-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 20px;
-  align-items: start;
-}
-
-.yaml-editor-textarea {
-  width: 100%;
-  min-height: 450px;
-  padding: 14px;
-  border: 1px solid #C8B28D;
-  border-radius: 3px;
-  background: var(--bg-ledger);
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--ink-primary);
-  resize: vertical;
-  tab-size: 2;
-}
-
-.yaml-editor-textarea:focus {
-  outline: none;
-  border-color: var(--brass);
 }
 
 /* === Rules Page: Oak-Framed Brass-Bracketed Guild Charter Tablet === */
@@ -2827,7 +2825,7 @@ button {
 
 .home-map-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -3052,14 +3050,11 @@ button {
   .detail-layout {
     grid-template-columns: minmax(0, 1fr) 336px;
   }
-  .gpus-layout {
-    grid-template-columns: minmax(0, 1fr) 328px;
-  }
 }
 
 @media (max-width: 1099px) {
   .home-map-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .board-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -3073,12 +3068,6 @@ button {
   }
   .board-sidebar .turn-counter-desktop {
     display: none;
-  }
-  .gpus-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .publish-editor-layout {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -3127,9 +3116,6 @@ button {
     border-bottom: 1px dotted rgba(133, 93, 59, 0.36);
   }
   .receipt-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .steps-3-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -3183,7 +3169,7 @@ button {
   }
   .topbar-mobile-nav {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     border-top: 1px solid var(--border-default);
     background: var(--bg-topbar-bottom);
     height: 40px;
@@ -3192,16 +3178,19 @@ button {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 3px;
-    padding: 0 2px;
+    gap: 5px;
+    padding: 0 4px;
     background: none;
     border: none;
     border-bottom: 2.5px solid transparent;
     font-family: var(--font-serif);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     color: var(--ink-secondary);
     white-space: nowrap;
+  }
+  .gpus-cards-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
   .topbar-mobile-nav button.active {
     color: var(--ink-primary);

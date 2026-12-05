@@ -3,7 +3,6 @@ import {
   ArrowRight,
   Compass,
   Cpu,
-  Feather,
   KeyRound,
   ScrollText,
   ShieldCheck,
@@ -13,36 +12,30 @@ import { useApp } from "../context/AppContext";
 import { BrassCornerBracket, GuildCrest } from "../components/GuildSvg";
 import { navigate } from "../lib/router";
 
-const PAGE_MAP_ITEMS = [
+const PAGE_MAP_TILES = [
   {
     route: "/board",
-    name: "委托板",
+    title: "委托板",
+    desc: "看全部悬赏与顶部草稿，筛「我机器能接的」，点进卷轴一键发布、接取或验收。",
     icon: ScrollText,
-    desc: "看全部悬赏、筛「我机器能接的」，点进卷轴接取或验收。",
   },
   {
     route: "/gpus",
-    name: "空闲算力",
+    title: "空闲算力",
+    desc: "查看成员显卡与本地缓存数据集；在自己的机器卡上一键切换忙闲与公开状态。",
     icon: Cpu,
-    desc: "一键切「此刻空闲 / 夜间常空 / 需排队」，登记本地缓存数据集。",
   },
   {
     route: "/agent",
-    name: "接入 Agent",
+    title: "接入 Agent",
+    desc: "领个人令牌，复制 2 行命令 15 秒直连远程 MCP，让 Agent 跑腿写草稿与报进度。",
     icon: Sparkles,
-    desc: "领个人令牌，15 秒直连远程 5 工具 MCP，配置飞书通知。",
-  },
-  {
-    route: "/new",
-    name: "张贴委托",
-    icon: Feather,
-    desc: "核对 Agent 推来的草稿，或粘贴 relay.yaml 核验挂榜。",
   },
   {
     route: "/rules",
-    name: "六条护栏",
-    icon: ShieldCheck,
+    title: "六条护栏",
     desc: "60 秒看懂协作底线：不替人排错、不碰数据密钥、无压释放。",
+    icon: ShieldCheck,
   },
 ] as const;
 
@@ -68,19 +61,19 @@ export function HomePage({ onStartTour }: { onStartTour: () => void }) {
 
   return (
     <main className="page-shell">
-      <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-        {/* Section 1: Sunlit Guild Hall Hero Strip */}
+      <div className="home-stack">
+        {/* Section 1: Compact Sunlit Guild Hall Hero Strip */}
         <section className="home-hero-frame" aria-label="协会欢迎横幅">
-          <BrassCornerBracket position="tl" size={46} />
-          <BrassCornerBracket position="tr" size={46} />
-          <BrassCornerBracket position="bl" size={46} />
-          <BrassCornerBracket position="br" size={46} />
+          <BrassCornerBracket position="tl" />
+          <BrassCornerBracket position="tr" />
+          <BrassCornerBracket position="bl" />
+          <BrassCornerBracket position="br" />
 
           <div className="home-hero-surface">
             <div className="home-hero-content">
-              <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-                <GuildCrest size={54} />
-                <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                <GuildCrest size={52} />
+                <div>
                   <h1 className="home-hero-title">算力搭子 · 冒险家委托厅</h1>
                   <p className="home-hero-sub">
                     把调通的实验贴上板，有空闲算力的成员接走跑完交回；Agent 跑腿，人只点拍板。
@@ -88,7 +81,7 @@ export function HomePage({ onStartTour }: { onStartTour: () => void }) {
                 </div>
               </div>
 
-              {/* Live Status Strip */}
+              {/* Live Compact Hall Status Chips */}
               <div className="home-stat-strip">
                 <button
                   type="button"
@@ -179,7 +172,7 @@ export function HomePage({ onStartTour }: { onStartTour: () => void }) {
                   <span>I</span>
                 </span>
                 <div className="home-step-body">
-                  <strong>连一次 Agent</strong>：点顶部「接入 Agent」领令牌，15 秒直连远程 MCP
+                  <strong>连一次 Agent</strong>：点右上「接入 Agent」领令牌，15 秒直连远程 MCP
                 </div>
                 <button
                   type="button"
@@ -196,16 +189,15 @@ export function HomePage({ onStartTour }: { onStartTour: () => void }) {
                   <span>II</span>
                 </span>
                 <div className="home-step-body">
-                  <strong>让 Agent 推草稿</strong>：在实验目录跑完冒烟并调用{" "}
-                  <code className="font-mono">relay_draft</code>（或粘贴{" "}
-                  <code className="font-mono">relay.yaml</code>）
+                  <strong>让 Agent 推草稿</strong>：跑完冒烟后调用{" "}
+                  <code className="font-mono">relay_draft</code>，草稿自动挂在委托板顶部
                 </div>
                 <button
                   type="button"
                   className="home-step-link"
-                  onClick={() => navigate("/new")}
+                  onClick={() => navigate("/board")}
                 >
-                  <span>去发布页</span>
+                  <span>看委托板</span>
                   <ArrowRight size={11} />
                 </button>
               </li>
@@ -215,7 +207,7 @@ export function HomePage({ onStartTour }: { onStartTour: () => void }) {
                   <span>III</span>
                 </span>
                 <div className="home-step-body">
-                  <strong>网页拍板与验收</strong>：点「发布委托」；若退回则修完点「已修复」，跑完点「验收」
+                  <strong>网页拍板与验收</strong>：点进草稿核验发布；报错退回修完点「已修复」，跑完点「验收」
                 </div>
                 <button
                   type="button"
@@ -229,7 +221,7 @@ export function HomePage({ onStartTour }: { onStartTour: () => void }) {
             </ol>
           </article>
 
-          {/* Receiver Card */}
+          {/* Adventurer Card */}
           <article className="parchment-sheet home-role-card role-receiver">
             <div className="home-role-head">
               <h2 className="font-serif" style={{ margin: 0, fontSize: 17.5, fontWeight: 700 }}>
@@ -244,14 +236,15 @@ export function HomePage({ onStartTour }: { onStartTour: () => void }) {
                   <span>I</span>
                 </span>
                 <div className="home-step-body">
-                  <strong>报一下空卡</strong>：点顶部「空闲算力」切状态，登记本地已有的公共数据集（免重复下载）
+                  <strong>同步空闲显卡</strong>：让 Agent 调{" "}
+                  <code className="font-mono">relay_gpu</code> 上报配置与数据集，网页一键切忙闲
                 </div>
                 <button
                   type="button"
                   className="home-step-link"
                   onClick={() => navigate("/gpus")}
                 >
-                  <span>去报空卡</span>
+                  <span>看空闲算力</span>
                   <ArrowRight size={11} />
                 </button>
               </li>
@@ -261,7 +254,7 @@ export function HomePage({ onStartTour }: { onStartTour: () => void }) {
                   <span>II</span>
                 </span>
                 <div className="home-step-body">
-                  <strong>挑单并接取</strong>：在委托板开「只看我机器能接的」，点进卷轴核对条件后点「确认接取」
+                  <strong>挑单并接取</strong>：在委托板开「只看我机器能接的」，进卷轴核对条件后点「确认接取」
                 </div>
                 <button
                   type="button"
@@ -278,7 +271,7 @@ export function HomePage({ onStartTour }: { onStartTour: () => void }) {
                   <span>III</span>
                 </span>
                 <div className="home-step-body">
-                  <strong>跑完交回（不排错）</strong>：让 Agent 先冒烟再运行；报错一键退回，跑通点「提交结果」
+                  <strong>跑完交回（不排错）</strong>：让 Agent 冒烟运行并上传交付草稿，你确认提交；遇错直接退回
                 </div>
                 <button
                   type="button"
@@ -293,7 +286,7 @@ export function HomePage({ onStartTour }: { onStartTour: () => void }) {
           </article>
         </section>
 
-        {/* Section 3: Click-Through Page Map */}
+        {/* Section 3: 4-Tile Click-Through Page Map */}
         <section aria-label="全站页面点击地图">
           <div
             style={{
@@ -301,11 +294,11 @@ export function HomePage({ onStartTour }: { onStartTour: () => void }) {
               alignItems: "center",
               justifyContent: "space-between",
               gap: 10,
-              marginBottom: 12,
+              marginBottom: 10,
               flexWrap: "wrap",
             }}
           >
-            <h2 className="font-serif" style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
+            <h2 className="font-serif" style={{ margin: 0, fontSize: 16.5, fontWeight: 700 }}>
               ◆ 全站页面点击地图
             </h2>
             <button
@@ -320,25 +313,28 @@ export function HomePage({ onStartTour }: { onStartTour: () => void }) {
           </div>
 
           <div className="home-map-grid">
-            {PAGE_MAP_ITEMS.map((item) => {
-              const Icon = item.icon;
+            {PAGE_MAP_TILES.map((tile) => {
+              const Icon = tile.icon;
               return (
                 <button
-                  key={item.route}
+                  key={tile.route}
                   type="button"
                   className="parchment-sheet home-map-tile"
-                  onClick={() => navigate(item.route)}
+                  onClick={() => navigate(tile.route)}
                 >
                   <div className="home-map-tile-head">
                     <span className="home-map-icon">
                       <Icon size={15} color="var(--brass-dark)" />
                     </span>
-                    <strong className="font-serif" style={{ fontSize: 15 }}>
-                      {item.name}
+                    <strong
+                      className="font-serif"
+                      style={{ fontSize: 15, color: "var(--ink-primary)", flex: 1 }}
+                    >
+                      {tile.title}
                     </strong>
-                    <ArrowRight size={13} color="var(--crimson)" style={{ marginLeft: "auto" }} />
+                    <ArrowRight size={13} color="var(--crimson)" />
                   </div>
-                  <div className="home-map-desc">{item.desc}</div>
+                  <div className="home-map-desc">{tile.desc}</div>
                 </button>
               );
             })}
@@ -347,7 +343,7 @@ export function HomePage({ onStartTour }: { onStartTour: () => void }) {
           <div className="home-tip-strip">
             <KeyRound size={13} color="var(--brass-dark)" style={{ flexShrink: 0 }} />
             <span>
-              右上角头像菜单 → 管理员可发「邀请码」拉新同门，成员可随时切换账号或重看页面导览。
+              右上角头像菜单 → 管理员可统一配置「邀请码与飞书群通知」，成员可随时查看「六条护栏」或重看页面导览。
             </span>
           </div>
         </section>

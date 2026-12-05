@@ -178,6 +178,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
           void refreshGpus();
         }
       },
+      onPoll: () => {
+        void refreshQuests();
+        void refreshGpus();
+        const synthetic: Extract<SseEvent, { type: "quest.updated" }> = {
+          type: "quest.updated",
+          questId: "*",
+          state: "open",
+          version: 0,
+          eventType: "comment",
+          actorId: "",
+          summary: "",
+          ts: new Date().toISOString(),
+        };
+        for (const listener of questListenersRef.current) {
+          listener(synthetic);
+        }
+      },
     });
 
     return () => {

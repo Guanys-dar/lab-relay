@@ -1,6 +1,6 @@
 # 算力搭子 · Lab Relay v2.1
 
-面向小圈子实验室的私密实验委托板与空闲 GPU 协作控制面：校内缺少算力的委托人发布已经调通的实验委托，拥有空闲或可排队 GPU 的冒险者按需接单运行并交回结果（GitHub PR / 外部链接 / 约定交付物）。
+面向小圈子实验室的私密实验委托板与空闲 GPU 协作控制面：缺少算力的委托人发布已经调通的实验委托，拥有空闲或可排队 GPU 的接收者按需接单运行并交回结果（GitHub PR / 外部链接 / 约定交付物）。
 
 > 源码采用 [MIT 许可证](LICENSE)。原 v0.3.0 GitHub Pages + Issues 版本已归档在标签 `archive/v0.3.0-github-issues`（更早版本位于 `v0.2.0-sites`）。
 
@@ -8,7 +8,7 @@
 
 Lab Relay **严格只做控制面与协作记录**：
 
-- **平台承接**：邀请制私密访问、单一 `relay.yaml` 校验与 4 项发布护栏（含密钥/本机路径拦截）、接取前私有字段脱敏、空闲 GPU 状态板（含本地公共数据集缓存命中）、委托状态机与多轮追加派生、实时 SSE 事件流、**服务端内置 5 工具远程 HTTP MCP（`/mcp`）与 `/SKILL.md` 分发**、飞书/通用 Webhook 通知。
+- **平台承接**：邀请制私密访问、单一 `relay.yaml` 校验与 4 项发布护栏（含密钥/本机路径拦截）、接取前私有字段脱敏、空闲 GPU 状态板（含本地公共数据集缓存命中）、委托状态机与多轮追加派生、**服务端内置 5 工具远程 HTTP MCP（`/mcp`）与 `/SKILL.md` 分发**、飞书/通用 Webhook 通知。
 - **平台绝不承接**：传输、缓存或托管任何代码、TB 级数据集、权重或密钥；不绑定任何集群调度器（Slurm/K8s 等）。
 - **分工铁律**：
   - **委托人（发布者）负责「能跑通」**：代码 debug、固定 commit、小规模冒烟实测与参考区间、有实测依据的资源预估、>8h 断点续跑、可核验验收点，以及修复一切报错。
@@ -17,11 +17,41 @@ Lab Relay **严格只做控制面与协作记录**：
 
 ---
 
-## 2 分钟快速启动（部署端）
+## 部署方式（推荐：Cloudflare Workers + D1 免费一键托管）
+
+> 为什么不能直接部署在 GitHub Pages（`*.github.io`）？GitHub Pages 仅托管静态文件，无法运行私密登录鉴权、SQLite 持久化与远程 `/mcp` 服务端。最简洁的免费托管方案是 **Cloudflare Workers + D1（免费 Serverless SQLite）+ Static Assets**——一个 HTTPS 域名同时托管网页、REST API、5 工具 `/mcp` 与 `/SKILL.md`，零服务器运维。
+
+### 方式 A：Cloudflare Workers + D1 免费一键托管（3 步，零服务器）
+
+前置准备：免费注册 [Cloudflare](https://dash.cloudflare.com/) 账号，本地安装 Node.js >= 24。
+
+```sh
+npm install
+
+# 第 1 步：登录 Cloudflare 并创建免费 D1 数据库（把输出里的 database_id 填入 wrangler.jsonc）
+npx wrangler login
+npx wrangler d1 create lab-relay
+
+# 第 2 步：初始化远端 D1 数据表结构
+npm run cf:migrate:remote
+
+# 第 3 步：构建前端并一键上线（获得 https://lab-relay.<你的子域>.workers.dev）
+npm run deploy
+```
+
+上线后直接打开分配的 HTTPS 链接，首次访问即引导创建第一位管理员账号并签发课题组邀请码。
+
+本地模拟 Cloudflare Workers + D1 调试：
+
+```sh
+npm run build
+npm run cf:migrate:local
+npm run cf:dev
+```
+
+### 方式 B：本地开发 / Node 单进程自托管
 
 环境要求：**Node.js >= 24**（原生内置 `node:sqlite`，零原生插件编译）。
-
-### 方式 A：本地开发 / 单进程运行
 
 ```sh
 npm install
@@ -35,14 +65,14 @@ RELAY_SEED_DEMO=1 npm run dev
 
 开发态访问 **http://127.0.0.1:5173**（自动代理 `/api` 至后端 `http://127.0.0.1:8787`；演示账号 `chenmu` / `hanxu` / `zhouyz` / `xutl`，密码均为 `demo1234`）。
 
-生产单进程启动（同时托管 `/api`、`/mcp`、`/SKILL.md` 与 `dist/` 前端）：
+生产单进程启动（同时托管 `/api`、`/mcp`、`/SKILL.md`、SSE 实时流与 `dist/` 前端）：
 
 ```sh
 npm run build
 npm start                  # 默认监听 127.0.0.1:8787，健康检查 GET /api/health
 ```
 
-### 方式 B：Docker 单容器部署
+### 方式 C：Docker 单容器自托管
 
 ```sh
 docker compose up -d --build
@@ -66,7 +96,8 @@ docker compose up -d --build
 {
   "mcpServers": {
     "lab-relay": {
-      "url": "https://relay.your-lab.org/mcp",
+      "type": "http",
+      "url": "https://lab-relay.your-subdomain.workers.dev/mcp",
       "headers": {
         "Authorization": "Bearer lr_your_token"
       }
@@ -85,15 +116,15 @@ docker compose up -d --build
 | `relay_report` | 接收端统一上报：`precheck`（前置检查）/ `progress`（阶段进度）/ `return`（遇错零调试退回）/ `submit`（交付草稿） |
 | `relay_comment` | 在委托时间线发表协作留言 |
 
-### 2. 下载协作 Skill 与本地数据集映射（仅冒险者需要映射文件）
+### 2. 下载协作 Skill 与本地数据集映射（仅接收者需要映射文件）
 
 ```sh
-# 下载 ~55 行精简 Agent 规则到本地 Skill 目录
-curl -fsSL https://relay.your-lab.org/SKILL.md -o ~/.agents/skills/lab-relay/SKILL.md
+# 下载 36 行精简 Agent 规则到本地 Skill 目录
+curl -fsSL https://lab-relay.your-subdomain.workers.dev/SKILL.md -o ~/.agents/skills/lab-relay/SKILL.md
 
-# （可选，冒险者）配置本地共享盘公共数据集路径，避免重复下载 TB 级数据
+# （可选，接收者）配置本地共享盘公共数据集路径，避免重复下载 TB 级数据
 mkdir -p ~/.config/lab-relay
-curl -fsSL https://relay.your-lab.org/install/datasets.example.yaml -o ~/.config/lab-relay/datasets.yaml
+curl -fsSL https://lab-relay.your-subdomain.workers.dev/install/datasets.example.yaml -o ~/.config/lab-relay/datasets.yaml
 ```
 
 ---
@@ -102,17 +133,19 @@ curl -fsSL https://relay.your-lab.org/install/datasets.example.yaml -o ~/.config
 
 ```sh
 npm run typecheck          # 全仓 TypeScript 严格类型检查
-npm test                   # 运行 shared 与 server 全部 node:test 测试套件
+npm test                   # 运行 shared、Node server、MCP 与 Cloudflare Worker 全部测试套件
 npm run build              # 构建前端生产包（dist/）
 ```
 
 ```text
 shared/          单一事实源：领域类型、relay.yaml 解析与 4 护栏检查、状态机、脱敏与算力匹配、REST/SSE/MCP 契约
-server/          Node 24+ HTTP + SSE + Remote HTTP MCP（/mcp）后端、node:sqlite 持久化、鉴权、Webhook 与演示种子
+worker/          Cloudflare Workers + D1 无服务器控制面（纯 Web Standards：API + 5 工具 /mcp + /SKILL.md + ASSETS）
+migrations/      Cloudflare D1 SQLite 迁移脚本（0001_init.sql）
+server/          Node 24+ HTTP + SSE + Remote HTTP MCP（/mcp）自托管后端、node:sqlite 持久化、Webhook 与演示种子
 web/             React 19 + Vite 8 纯浅色日光「冒险家委托板」前端界面
 public/assets/   定制手绘冒险家协会美术资产
 agent/           SKILL.md 与 datasets.example.yaml（由服务端直接对外分发）
-tests/           node:test 单元测试与端到端集成测试
+tests/           node:test 单元测试与端到端集成测试（shared / server / mcp / worker）
 docs/teamwork/   产品目标、v7 架构设计与六条协作护栏
 ```
 

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Send, Trash2, XCircle } from "lucide-react";
 import { evaluateReadiness, type Quest } from "../../../shared";
 import { api } from "../../api";
-import { navigate } from "../../lib/router";
 import { AgentHintPill } from "../AgentHintPill";
 import type { DeskModalKind, RunDeskAction } from "./types";
 
@@ -128,21 +127,13 @@ export function DraftDesk({
         }
       >
         <Send size={14} />
-        <span>{busy ? "发布中…" : "正式发布到委托板"}</span>
+        <span>{busy ? "发布中…" : "发布委托"}</span>
       </button>
 
-      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 10, gap: 8 }}>
+      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 10 }}>
         <button
           type="button"
-          className="btn btn-secondary btn-sm"
-          style={{ flex: 1 }}
-          onClick={() => navigate(`/new?edit=${encodeURIComponent(quest.id)}`)}
-        >
-          编辑规格
-        </button>
-        <button
-          type="button"
-          className="btn btn-danger-ghost btn-sm"
+          className="btn btn-danger-ghost btn-xs"
           onClick={() => onOpenModal("cancel")}
         >
           <Trash2 size={13} />
@@ -151,8 +142,8 @@ export function DraftDesk({
       </div>
 
       <AgentHintPill
-        label="让 Agent 预检并更新草稿"
-        prompt={`对你的 Agent 说：检查当前仓库的 relay.yaml 并运行小样本冒烟，然后调用 relay_draft 更新草稿 ${quest.id}`}
+        label="让 Agent 修改并刷新此草稿"
+        prompt={`对你的 Agent 说：按最新 relay.yaml 跑通小样本冒烟，再调用 relay_draft(quest_id="${quest.id}") 更新草稿`}
       />
     </div>
   );

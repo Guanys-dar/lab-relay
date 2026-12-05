@@ -1,11 +1,9 @@
 export type DeskModalKind =
   | null
-  | "return"
   | "submit"
   | "accept"
   | "changes"
   | "release"
-  | "derive"
   | "decline"
   | "cancel";
 

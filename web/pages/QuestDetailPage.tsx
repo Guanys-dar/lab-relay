@@ -75,10 +75,10 @@ export function QuestDetailPage({ questId }: { questId: string }) {
     void loadDetail();
   }, [loadDetail]);
 
-  // Live SSE auto-refresh for this quest
+  // Live SSE / polling auto-refresh for this quest
   useEffect(() => {
     return subscribeQuestUpdate((ev) => {
-      if (ev.questId === questId) {
+      if (ev.questId === questId || ev.questId === "*") {
         void loadDetail();
       }
     });
@@ -356,6 +356,7 @@ export function QuestDetailPage({ questId }: { questId: string }) {
         <aside className="detail-desk-slot">
           <QuestActionDesk
             quest={quest}
+            events={events}
             viewer={user}
             myGpus={myGpus}
             allGpus={gpus}

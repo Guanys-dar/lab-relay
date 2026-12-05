@@ -1,34 +1,27 @@
-import { CheckCircle2, Copy, GitBranch } from "lucide-react";
+import { CheckCircle2, Heart } from "lucide-react";
 import { getQuestGpuHours, type Quest } from "../../../shared";
 import { formatDateTime } from "../../lib/format";
-import { navigate } from "../../lib/router";
-import { AgentHintPill } from "../AgentHintPill";
 
 export function DoneDesk({
   quest,
-  busy,
-  onOpenDerive,
+  acceptNote,
 }: {
   quest: Quest;
-  busy: boolean;
-  onOpenDerive: () => void;
+  acceptNote?: string | null;
 }) {
   if (quest.state === "cancelled") {
     return (
       <div className="parchment-sheet desk-card">
         <h2 className="desk-title">委托已撤下</h2>
-        <p className="desk-sub">该委托已归档关闭，不再占用同门算力。</p>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm btn-block"
-          onClick={() => navigate(`/new?from=${encodeURIComponent(quest.id)}`)}
-        >
-          <Copy size={13} />
-          <span>以此为模板重新起草</span>
-        </button>
+        <p className="desk-sub" style={{ marginBottom: 0 }}>
+          该委托已归档关闭，不再占用同门算力。需要重跑时让 Agent 调用{" "}
+          <code className="font-mono">relay_draft</code> 推送新草稿即可。
+        </p>
       </div>
     );
   }
+
+  const thanksText = acceptNote?.trim() || quest.spec.thanks?.trim() || "";
 
   return (
     <div className="parchment-sheet desk-card">
@@ -36,7 +29,7 @@ export function DoneDesk({
         <CheckCircle2 size={18} color="var(--pine)" />
         <h2 className="desk-title">委托已结案</h2>
       </div>
-      <p className="desk-sub">本次实验已归档，后续做消融或换超参可直接复用本单环境。</p>
+      <p className="desk-sub">本次实验已归档，产物链接与流转记录永久可查。</p>
 
       <div
         style={{
@@ -47,8 +40,8 @@ export function DoneDesk({
           fontSize: 12.5,
           display: "flex",
           flexDirection: "column",
-          gap: 4,
-          marginBottom: 14,
+          gap: 5,
+          marginBottom: 12,
         }}
       >
         <div>结案时间：{formatDateTime(quest.completedAt)}</div>
@@ -61,32 +54,39 @@ export function DoneDesk({
             </span>
           </div>
         )}
+        {thanksText && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 6,
+              paddingTop: 5,
+              marginTop: 2,
+              borderTop: "1px dashed var(--border-default)",
+              color: "var(--ink-primary)",
+            }}
+          >
+            <Heart size={13} color="var(--crimson)" style={{ flexShrink: 0, marginTop: 3 }} />
+            <span>{thanksText}</span>
+          </div>
+        )}
       </div>
 
-      <button
-        type="button"
-        className="btn btn-brass btn-block"
-        disabled={busy}
-        onClick={onOpenDerive}
+      <p
+        style={{
+          margin: 0,
+          fontSize: 12.5,
+          color: "var(--ink-secondary)",
+          lineHeight: 1.55,
+          padding: "9px 11px",
+          borderRadius: 3,
+          border: "1px dashed var(--brass-border)",
+          background: "var(--bg-parchment-tint)",
+        }}
       >
-        <GitBranch size={14} />
-        <span>基于此单追加实验</span>
-      </button>
-
-      <button
-        type="button"
-        className="btn btn-secondary btn-sm btn-block"
-        style={{ marginTop: 8 }}
-        onClick={() => navigate(`/new?from=${encodeURIComponent(quest.id)}`)}
-      >
-        <Copy size={13} />
-        <span>复制为普通模板</span>
-      </button>
-
-      <AgentHintPill
-        label="让 Agent 派生追加实验"
-        prompt={`对你的 Agent 说：用 relay_draft(from_quest="${quest.id}", reuses_env=true) 派生一组新的消融对照草稿`}
-      />
+        想复用此单环境追加消融？让 Agent 调用{" "}
+        <code className="font-mono">relay_draft(from_quest="{quest.id}")</code> 即可。
+      </p>
     </div>
   );
 }

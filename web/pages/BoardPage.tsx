@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { ArrowRight, Check, Cpu, Feather, Search, X } from "lucide-react";
+import { ArrowRight, Check, Cpu, Feather, FileEdit, Search, Sparkles, X } from "lucide-react";
 import { matchQuestToGpu } from "../../shared";
 import { useApp } from "../context/AppContext";
+import { Modal } from "../components/Modal";
 import { NoticeCard } from "../components/NoticeCard";
 import {
   BrassCornerBracket,
@@ -26,9 +27,18 @@ export function BoardPage() {
   const [filter, setFilter] = useState<BoardFilter>("all");
   const [fitMyGpu, setFitMyGpu] = useState(false);
   const [showNoGpuTip, setShowNoGpuTip] = useState(false);
+  const [postModalOpen, setPostModalOpen] = useState(false);
   const [search, setSearch] = useState("");
 
   if (!user) return null;
+
+  const myDrafts = useMemo(
+    () =>
+      quests
+        .filter((q) => q.state === "draft" && q.ownerId === user.id)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    [quests, user.id],
+  );
 
   const counts = useMemo(() => {
     let open = 0;
@@ -214,10 +224,54 @@ export function BoardPage() {
                   <span>结案</span>
                   <span className="plaque-medallion-num">{counts.done}</span>
                 </button>
+                <button
+                  type="button"
+                  className="btn btn-brass btn-sm"
+                  onClick={() => setPostModalOpen(true)}
+                >
+                  <Feather size={13} />
+                  <span>张贴委托</span>
+                </button>
               </div>
             </div>
 
-            {/* Cork-Mounted Parchment Index Tabs & Brass Search (NO white SaaS toolbar box!) */}
+            {/* Sleek Agent-Pushed Drafts Strip at Top of Board */}
+            {myDrafts.length > 0 && (
+              <div className="parchment-sheet board-drafts-strip">
+                <div className="board-drafts-head">
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <FileEdit size={14} color="var(--brass-dark)" />
+                    <strong className="font-serif" style={{ fontSize: 14.5 }}>
+                      你的待发草稿（{myDrafts.length}）
+                    </strong>
+                  </div>
+                  <span style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+                    由 Agent 推入 · 点进卷轴核验后一键发布
+                  </span>
+                </div>
+                <div className="board-drafts-list">
+                  {myDrafts.map((draft) => (
+                    <button
+                      key={draft.id}
+                      type="button"
+                      className="board-draft-chip"
+                      onClick={() => navigate(questPath(draft.id))}
+                    >
+                      <span className="font-mono" style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
+                        {draft.id}
+                      </span>
+                      <span className="board-draft-title">{draft.spec.title}</span>
+                      <span className="board-draft-cta">
+                        <span>核对并发布</span>
+                        <ArrowRight size={11} />
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Cork-Mounted Parchment Index Tabs & Brass Search */}
             <div className="board-cork-controls">
               <div className="cork-tabs-rail" role="tablist" aria-label="按状态筛选委托">
                 {(
@@ -275,7 +329,8 @@ export function BoardPage() {
                   {showNoGpuTip && myGpus.length === 0 && (
                     <div className="fit-popover">
                       <div style={{ marginBottom: 8, lineHeight: 1.5 }}>
-                        先登记你的空闲显卡与本地数据集，即可自动筛出能直接跑的委托。
+                        在有卡机器上让 Agent 调用 <code className="font-mono">relay_gpu</code>{" "}
+                        上报显卡与数据集后，即可自动筛出能直接跑的委托。
                       </div>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                         <button
@@ -288,9 +343,9 @@ export function BoardPage() {
                         <button
                           type="button"
                           className="btn btn-xs btn-primary"
-                          onClick={() => navigate("/gpus#my-gpu")}
+                          onClick={() => navigate("/agent")}
                         >
-                          <span>去登记显卡</span>
+                          <span>去接入 Agent</span>
                           <ArrowRight size={12} />
                         </button>
                       </div>
@@ -344,8 +399,8 @@ export function BoardPage() {
                 </div>
                 <p style={{ margin: "8px 0 16px", fontSize: 13, color: "var(--ink-muted)" }}>
                   {fitMyGpu
-                    ? "可以关闭「只看我机器能接的」查看全部委托，或更新你的空余磁盘与显卡配置。"
-                    : "把已经本地调通并过冒烟的实验贴上板子，让有闲卡的同门帮你跑完。"}
+                    ? "可以关闭「只看我机器能接的」查看全部委托，或同步你的最新显卡配置。"
+                    : "在实验仓库里让 Agent 调用 relay_draft 跑冒烟并推草稿，草稿会直接出现在委托板顶部。"}
                 </p>
                 <div style={{ display: "inline-flex", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
                   {(filter !== "all" || fitMyGpu || search) && (
@@ -364,10 +419,10 @@ export function BoardPage() {
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    onClick={() => navigate("/new")}
+                    onClick={() => setPostModalOpen(true)}
                   >
                     <Feather size={13} />
-                    <span>张贴新委托</span>
+                    <span>如何张贴委托</span>
                   </button>
                 </div>
               </div>
@@ -540,15 +595,88 @@ export function BoardPage() {
               <button
                 type="button"
                 className="btn btn-brass-outline btn-sm btn-block"
-                onClick={() => navigate("/gpus#my-gpu")}
+                onClick={() => navigate(myGpus.length > 0 ? "/gpus" : "/agent")}
               >
                 <Cpu size={13} />
-                <span>{myGpus.length > 0 ? "更新我的算力名录" : "登记我的显卡与缓存"}</span>
+                <span>{myGpus.length > 0 ? "切换我的算力忙闲" : "接入 Agent 上报显卡"}</span>
               </button>
             </div>
           </div>
         </aside>
       </div>
+
+      {/* Compact "+ 张贴委托" Guild Modal (No manual YAML form!) */}
+      <Modal
+        open={postModalOpen}
+        onClose={() => setPostModalOpen(false)}
+        title="张贴新委托"
+        subtitle="无需在网页手填配置表——让 Agent 跑完冒烟并推送草稿，你只需点进卷轴拍板发布。"
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => setPostModalOpen(false)}>
+              关闭
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setPostModalOpen(false);
+                navigate("/agent");
+              }}
+            >
+              <Sparkles size={14} />
+              <span>去接入 Agent</span>
+              <ArrowRight size={13} />
+            </button>
+          </>
+        }
+      >
+        <p
+          style={{
+            margin: "0 0 14px",
+            fontSize: 13.5,
+            lineHeight: 1.6,
+            padding: "11px 13px",
+            borderRadius: 3,
+            background: "var(--bg-parchment-tint)",
+            border: "1px solid var(--brass-border)",
+          }}
+        >
+          在实验仓库里让 Agent 调用 <code className="font-mono">relay_draft</code>{" "}
+          跑冒烟并推草稿，草稿会直接出现在委托板顶部。
+        </p>
+
+        {myDrafts.length > 0 ? (
+          <div>
+            <div className="field-label">你当前已有 {myDrafts.length} 份待发草稿</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {myDrafts.map((draft) => (
+                <button
+                  key={draft.id}
+                  type="button"
+                  className="turn-item"
+                  onClick={() => {
+                    setPostModalOpen(false);
+                    navigate(questPath(draft.id));
+                  }}
+                >
+                  <div className="turn-item-title">
+                    <span className="font-mono" style={{ fontSize: 11.5, color: "var(--ink-muted)", marginRight: 6 }}>
+                      {draft.id}
+                    </span>
+                    {draft.spec.title}
+                  </div>
+                  <div className="turn-item-reason">点击核验 4+2 清单并正式发布 →</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
+            你目前还没有待发草稿；接入 Agent 后只需一句话即可自动生成并同步到委托板顶部。
+          </div>
+        )}
+      </Modal>
     </main>
   );
 }

@@ -262,20 +262,63 @@ export const api = {
     request<TestWebhookResponse>(API_PATHS.webhookTest(id), { method: "POST" }),
 };
 
-export type SseConnectionState = "idle" | "connecting" | "live" | "reconnecting";
+export type SseConnectionState = "idle" | "connecting" | "live" | "polling" | "reconnecting";
+
+const POLL_INTERVAL_MS = 10_000;
 
 export function subscribeEvents(handlers: {
   onEvent: (event: SseEvent) => void;
   onStatusChange: (status: SseConnectionState) => void;
+  onPoll?: () => void;
 }): () => void {
   handlers.onStatusChange("connecting");
-  const source = new EventSource(API_PATHS.eventsStream, { withCredentials: true });
   let closed = false;
+  let source: EventSource | null = null;
+  let pollTimer: number | null = null;
+  let pollingActive = false;
+
+  const stopPolling = () => {
+    if (pollTimer !== null) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    if (pollingActive) {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      pollingActive = false;
+    }
+  };
+
+  const runPoll = () => {
+    if (closed || document.visibilityState !== "visible") return;
+    handlers.onPoll?.();
+  };
+
+  const onVisibilityChange = () => {
+    if (!closed && document.visibilityState === "visible") {
+      handlers.onPoll?.();
+    }
+  };
+
+  const startPolling = () => {
+    if (closed || pollingActive) return;
+    if (source) {
+      source.close();
+      source = null;
+    }
+    pollingActive = true;
+    handlers.onStatusChange("polling");
+    pollTimer = window.setInterval(runPoll, POLL_INTERVAL_MS);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+  };
 
   const closeNow = () => {
     if (closed) return;
     closed = true;
-    source.close();
+    stopPolling();
+    if (source) {
+      source.close();
+      source = null;
+    }
   };
 
   const handlePayload = (raw: string, fallbackType?: SseEvent["type"]) => {
@@ -293,31 +336,65 @@ export function subscribeEvents(handlers: {
     }
   };
 
-  source.onopen = () => {
-    if (!closed) handlers.onStatusChange("live");
+  const openSse = () => {
+    if (closed) return;
+    if (typeof EventSource === "undefined") {
+      startPolling();
+      return;
+    }
+    let openedOnce = false;
+    const es = new EventSource(API_PATHS.eventsStream, { withCredentials: true });
+    source = es;
+
+    es.onopen = () => {
+      if (closed) return;
+      openedOnce = true;
+      handlers.onStatusChange("live");
+    };
+
+    es.onerror = () => {
+      if (closed) return;
+      // Non-200 / HTTP 501 / non-SSE MIME immediately transitions to CLOSED or fails before opening:
+      // fall back cleanly to 10s visibility-aware polling without reconnect spam.
+      if (!openedOnce || es.readyState === EventSource.CLOSED) {
+        startPolling();
+      } else {
+        handlers.onStatusChange("reconnecting");
+      }
+    };
+
+    es.onmessage = (ev) => {
+      handlePayload(ev.data);
+    };
+
+    const namedEvents: SseEvent["type"][] = [
+      "connected",
+      "ping",
+      "quest.updated",
+      "gpu.updated",
+    ];
+    for (const eventName of namedEvents) {
+      es.addEventListener(eventName, (ev) => {
+        handlePayload((ev as MessageEvent<string>).data, eventName);
+      });
+    }
   };
 
-  source.onerror = () => {
-    if (!closed) handlers.onStatusChange("reconnecting");
-  };
-
-  // Handle unnamed `data: { type: ... }` frames
-  source.onmessage = (ev) => {
-    handlePayload(ev.data);
-  };
-
-  // Handle named `event: <type>\ndata: ...` frames (SSE never fires both onmessage and named listener for the same frame)
-  const namedEvents: SseEvent["type"][] = [
-    "connected",
-    "ping",
-    "quest.updated",
-    "gpu.updated",
-  ];
-  for (const eventName of namedEvents) {
-    source.addEventListener(eventName, (ev) => {
-      handlePayload((ev as MessageEvent<string>).data, eventName);
+  // Probe lightweight /api/health first: if serverless runtime (e.g. Cloudflare Workers) is reported,
+  // switch straight to 10s polling without triggering a browser 501 EventSource console error.
+  void fetch(API_PATHS.health, { credentials: "include", headers: { Accept: "application/json" } })
+    .then((res) => (res.ok ? (res.json() as Promise<Record<string, unknown>>) : null))
+    .then((health) => {
+      if (closed) return;
+      if (health && health.runtime === "cloudflare-workers") {
+        startPolling();
+      } else {
+        openSse();
+      }
+    })
+    .catch(() => {
+      if (!closed) openSse();
     });
-  }
 
   // Release HTTP/1.1 connection immediately on reload or full-page navigation to prevent 6-socket exhaustion
   window.addEventListener("pagehide", closeNow);

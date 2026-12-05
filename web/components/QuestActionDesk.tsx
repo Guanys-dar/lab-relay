@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ArrowRight, Check, GitBranch } from "lucide-react";
-import type { GpuProfile, Quest, QuestPhase, User } from "../../shared";
+import type { GpuProfile, Quest, QuestEvent, QuestPhase, User } from "../../shared";
 import { formatApiError } from "../api";
 import { useApp } from "../context/AppContext";
 import { navigate, questPath } from "../lib/router";
@@ -39,6 +39,7 @@ function getStepperIndex(quest: Quest): { activeIdx: number; allDone: boolean; i
 
 export function QuestActionDesk({
   quest,
+  events,
   viewer,
   myGpus,
   allGpus,
@@ -47,6 +48,7 @@ export function QuestActionDesk({
   onMutated,
 }: {
   quest: Quest;
+  events: QuestEvent[];
   viewer: User;
   myGpus: GpuProfile[];
   allGpus: GpuProfile[];
@@ -91,6 +93,17 @@ export function QuestActionDesk({
       setBusy(false);
     }
   };
+
+  const acceptNote = useMemo(() => {
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      const ev = events[i];
+      if (ev.type === "accepted") {
+        const raw = typeof ev.payload?.note === "string" ? ev.payload.note.trim() : "";
+        if (raw) return raw;
+      }
+    }
+    return null;
+  }, [events]);
 
   const stepper = getStepperIndex(quest);
 
@@ -179,11 +192,7 @@ export function QuestActionDesk({
       )}
 
       {(quest.state === "done" || quest.state === "cancelled") && (
-        <DoneDesk
-          quest={quest}
-          busy={busy}
-          onOpenDerive={() => setActiveModal("derive")}
-        />
+        <DoneDesk quest={quest} acceptNote={acceptNote} />
       )}
 
       {/* Optional Slim Experiment Lineage Card */}
@@ -242,7 +251,6 @@ export function QuestActionDesk({
         activeModal={activeModal}
         onClose={() => setActiveModal(null)}
         quest={quest}
-        myGpus={myGpus}
         busy={busy}
         setBusy={setBusy}
         runAction={runAction}

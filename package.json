@@ -19,6 +19,10 @@
     "start": "tsx server/index.ts",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
+    "cf:dev": "wrangler dev",
+    "cf:migrate:local": "wrangler d1 migrations apply lab-relay --local",
+    "cf:migrate:remote": "wrangler d1 migrations apply lab-relay --remote",
+    "deploy": "npm run build && wrangler deploy",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts"
   },

@@ -1,17 +1,10 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, GitBranch } from "lucide-react";
-import {
-  getQuestGpuHours,
-  type AcceptanceCheckResult,
-  type DeliverKind,
-  type GpuProfile,
-  type Quest,
-  type ReturnCategory,
-} from "../../../shared";
+import { CheckCircle2, ExternalLink, Send, XCircle } from "lucide-react";
+import type { Quest } from "../../../shared";
 import { api, formatApiError } from "../../api";
 import { useApp } from "../../context/AppContext";
-import { RETURN_CATEGORY_LABELS } from "../../lib/format";
-import { navigate, questPath } from "../../lib/router";
+import { DELIVER_KIND_LABELS } from "../../lib/format";
+import { navigate } from "../../lib/router";
 import { Modal } from "../Modal";
 import type { DeskModalKind, RunDeskAction } from "./types";
 
@@ -19,7 +12,6 @@ export function ActionModals({
   activeModal,
   onClose,
   quest,
-  myGpus,
   busy,
   setBusy,
   runAction,
@@ -27,28 +19,12 @@ export function ActionModals({
   activeModal: DeskModalKind;
   onClose: () => void;
   quest: Quest;
-  myGpus: GpuProfile[];
   busy: boolean;
   setBusy: (b: boolean) => void;
   runAction: RunDeskAction;
 }) {
   const { pushToast, refreshQuests } = useApp();
 
-  // Return modal
-  const [returnCategory, setReturnCategory] = useState<ReturnCategory>("smoke_mismatch");
-  const [returnReason, setReturnReason] = useState("");
-  const [returnLog, setReturnLog] = useState("");
-
-  // Submit modal
-  const [submitKind, setSubmitKind] = useState<DeliverKind>(quest.spec.deliver.kind);
-  const [submitUrl, setSubmitUrl] = useState("");
-  const [submitSummary, setSubmitSummary] = useState("");
-  const [submitCommit, setSubmitCommit] = useState(quest.spec.commit);
-  const [submitGpuUsed, setSubmitGpuUsed] = useState("");
-  const [submitHours, setSubmitHours] = useState("");
-  const [submitChecks, setSubmitChecks] = useState<AcceptanceCheckResult[]>([]);
-
-  // Accept / Changes / Release / Cancel / Decline / Derive modals
   const [acceptNote, setAcceptNote] = useState("");
   const [acceptChecklist, setAcceptChecklist] = useState<boolean[]>([]);
   const [changesReason, setChangesReason] = useState("");
@@ -56,40 +32,8 @@ export function ActionModals({
   const [cancelReason, setCancelReason] = useState("");
   const [declineReason, setDeclineReason] = useState("");
 
-  const [deriveTitle, setDeriveTitle] = useState("");
-  const [deriveGoal, setDeriveGoal] = useState("");
-  const [deriveCommit, setDeriveCommit] = useState("");
-  const [deriveDeadline, setDeriveDeadline] = useState("");
-  const [deriveReusesEnv, setDeriveReusesEnv] = useState(true);
-
   useEffect(() => {
-    if (activeModal === "submit") {
-      setSubmitKind(quest.submission?.deliverKind ?? quest.spec.deliver.kind);
-      setSubmitUrl(quest.submission?.artifactUrl ?? "");
-      setSubmitSummary(quest.submission?.summary ?? "");
-      setSubmitCommit(quest.submission?.actualCommit ?? quest.spec.commit);
-      setSubmitGpuUsed(
-        quest.submission?.gpuUsed ??
-          (myGpus[0]
-            ? `${myGpus[0].gpuCount}×${myGpus[0].gpuModel}`
-            : `${quest.spec.gpu.count}×${quest.spec.gpu.type}`),
-      );
-      setSubmitHours(
-        quest.submission?.actualGpuHours !== undefined
-          ? String(quest.submission.actualGpuHours)
-          : String(getQuestGpuHours(quest.spec.gpu)),
-      );
-      setSubmitChecks(
-        quest.submission?.acceptanceChecks?.length
-          ? quest.submission.acceptanceChecks.map((c) => ({ ...c }))
-          : quest.spec.acceptance.map((item, idx) => ({
-              index: idx,
-              text: item.text,
-              passed: true,
-              evidence: "",
-            })),
-      );
-    } else if (activeModal === "accept") {
+    if (activeModal === "accept") {
       setAcceptNote("");
       setAcceptChecklist(
         quest.spec.acceptance.map((_, idx) => {
@@ -97,110 +41,20 @@ export function ActionModals({
           return subCheck ? subCheck.passed : true;
         }),
       );
-    } else if (activeModal === "derive") {
-      setDeriveTitle(`${quest.spec.title}（追加实验）`);
-      setDeriveGoal(quest.spec.goal);
-      setDeriveCommit(quest.spec.commit);
-      setDeriveDeadline(quest.spec.deadline);
-      setDeriveReusesEnv(true);
     }
-  }, [activeModal, quest, myGpus]);
+  }, [activeModal, quest]);
+
+  const draftSub = quest.submission;
 
   return (
     <>
-      {/* Return Modal */}
-      <Modal
-        open={activeModal === "return"}
-        onClose={onClose}
-        title="报错退回委托人"
-        subtitle="遇到代码、环境、OOM 或冒烟偏离时直接带日志退回，不要求冒险者排错。"
-        footer={
-          <>
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
-              取消
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busy || !returnReason.trim()}
-              onClick={() =>
-                void runAction(async () => {
-                  await api.returnQuest(quest.id, {
-                    category: returnCategory,
-                    phase: quest.phase ?? "smoking",
-                    reason: returnReason.trim(),
-                    logExcerpt: returnLog.trim() || undefined,
-                    version: quest.version,
-                  });
-                  setReturnReason("");
-                  setReturnLog("");
-                }, "已附日志退回给委托人")
-              }
-            >
-              {busy ? "退回中…" : "附日志退回委托人"}
-            </button>
-          </>
-        }
-      >
-        <div className="field-label">退回分类</div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
-          {(
-            [
-              "code_error",
-              "env_error",
-              "smoke_mismatch",
-              "oom",
-              "data_access",
-              "estimate_exceeded",
-              "other",
-            ] as ReturnCategory[]
-          ).map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              className={`btn btn-xs ${returnCategory === cat ? "btn-primary" : "btn-secondary"}`}
-              onClick={() => setReturnCategory(cat)}
-            >
-              {RETURN_CATEGORY_LABELS[cat]}
-            </button>
-          ))}
-        </div>
-
-        <div style={{ marginBottom: 12 }}>
-          <label className="field-label" htmlFor="ret-reason">
-            简短原因说明
-          </label>
-          <input
-            id="ret-reason"
-            className="input"
-            placeholder="如：50 step loss 为 8.9，超出参考区间 4.2–5.0"
-            value={returnReason}
-            onChange={(e) => setReturnReason(e.target.value)}
-          />
-        </div>
-
-        <div>
-          <label className="field-label" htmlFor="ret-log">
-            报错日志摘录（可选，请勿粘贴含密钥的内容）
-          </label>
-          <textarea
-            id="ret-log"
-            className="textarea font-mono"
-            rows={6}
-            placeholder="粘贴最后 20–50 行报错日志或 traceback…"
-            value={returnLog}
-            onChange={(e) => setReturnLog(e.target.value)}
-          />
-        </div>
-      </Modal>
-
-      {/* Submit Modal */}
+      {/* Confirm Submit Modal (Reviews Agent-prepared draft submission) */}
       <Modal
         open={activeModal === "submit"}
         onClose={onClose}
         wide
-        title="提交实验结果"
-        subtitle="填写交付链接并自查验收清单，正式提交后将通知委托人验收。"
+        title="确认正式提交结果"
+        subtitle="核对 Agent 上传的交付草稿无误后，一键正式提交并通知委托人验收。"
         footer={
           <>
             <button type="button" className="btn btn-secondary" onClick={onClose}>
@@ -209,164 +63,110 @@ export function ActionModals({
             <button
               type="button"
               className="btn btn-primary"
-              disabled={busy || !submitUrl.trim() || !submitSummary.trim()}
+              disabled={busy || !draftSub}
               onClick={() =>
                 void runAction(async () => {
-                  const hrs = Number(submitHours);
+                  if (!draftSub) return;
                   await api.submitQuest(quest.id, {
                     submission: {
-                      deliverKind: submitKind,
-                      artifactUrl: submitUrl.trim(),
-                      summary: submitSummary.trim(),
-                      actualCommit: submitCommit.trim() || quest.spec.commit,
-                      gpuUsed:
-                        submitGpuUsed.trim() || `${quest.spec.gpu.count}×${quest.spec.gpu.type}`,
-                      actualGpuHours: Number.isFinite(hrs) && hrs > 0 ? hrs : undefined,
-                      acceptanceChecks: submitChecks,
+                      deliverKind: draftSub.deliverKind,
+                      artifactUrl: draftSub.artifactUrl,
+                      summary: draftSub.summary,
+                      actualCommit: draftSub.actualCommit,
+                      gpuUsed: draftSub.gpuUsed,
+                      actualGpuHours: draftSub.actualGpuHours,
+                      acceptanceChecks: draftSub.acceptanceChecks,
                     },
                     version: quest.version,
                   });
                 }, "结果已正式提交，等待委托人验收")
               }
             >
-              {busy ? "提交中…" : "确认正式提交"}
+              <Send size={14} />
+              <span>{busy ? "提交中…" : "确认正式提交"}</span>
             </button>
           </>
         }
       >
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "140px minmax(0, 1fr)",
-            gap: 10,
-            marginBottom: 12,
-          }}
-        >
-          <div>
-            <label className="field-label" htmlFor="sub-kind">
-              交付方式
-            </label>
-            <select
-              id="sub-kind"
-              className="select"
-              value={submitKind}
-              onChange={(e) => setSubmitKind(e.target.value as DeliverKind)}
-            >
-              <option value="pr">GitHub PR</option>
-              <option value="link">结果链接</option>
-              <option value="other">其他约定</option>
-            </select>
+        {!draftSub ? (
+          <div style={{ fontSize: 13, color: "var(--ink-muted)" }}>
+            尚未收到 Agent 上传的交付草稿。
           </div>
-          <div>
-            <label className="field-label" htmlFor="sub-url">
-              交付链接 / PR 地址
-            </label>
-            <input
-              id="sub-url"
-              className="input font-mono"
-              placeholder="https://github.com/.../pull/12"
-              value={submitUrl}
-              onChange={(e) => setSubmitUrl(e.target.value)}
-            />
-          </div>
-        </div>
-
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 110px", gap: 10, marginBottom: 12 }}>
-          <div>
-            <label className="field-label" htmlFor="sub-commit">
-              实际运行 Commit
-            </label>
-            <input
-              id="sub-commit"
-              className="input font-mono"
-              value={submitCommit}
-              onChange={(e) => setSubmitCommit(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="field-label" htmlFor="sub-gpu">
-              实际使用 GPU
-            </label>
-            <input
-              id="sub-gpu"
-              className="input font-mono"
-              value={submitGpuUsed}
-              onChange={(e) => setSubmitGpuUsed(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="field-label" htmlFor="sub-hrs">
-              实际卡时
-            </label>
-            <input
-              id="sub-hrs"
-              type="number"
-              step="0.5"
-              min="0"
-              className="input font-mono"
-              value={submitHours}
-              onChange={(e) => setSubmitHours(e.target.value)}
-            />
-          </div>
-        </div>
-
-        <div style={{ marginBottom: 14 }}>
-          <label className="field-label" htmlFor="sub-summary">
-            结果与运行说明
-          </label>
-          <textarea
-            id="sub-summary"
-            className="textarea"
-            rows={3}
-            placeholder="简述关键输出指标、是否做过可调参数微调、续跑段数等…"
-            value={submitSummary}
-            onChange={(e) => setSubmitSummary(e.target.value)}
-          />
-        </div>
-
-        <div className="field-label">逐条验收自查</div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {submitChecks.map((chk, idx) => (
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div
-              key={chk.index}
               style={{
-                padding: "9px 10px",
                 background: "rgba(245, 236, 216, 0.72)",
                 border: "1px solid var(--border-subtle)",
                 borderRadius: 3,
+                padding: "11px 13px",
+                fontSize: 13,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
               }}
             >
-              <label style={{ display: "flex", alignItems: "flex-start", gap: 8, cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={chk.passed}
-                  onChange={(e) =>
-                    setSubmitChecks((prev) =>
-                      prev.map((item, i) =>
-                        i === idx ? { ...item, passed: e.target.checked } : item,
-                      ),
-                    )
-                  }
-                  style={{ marginTop: 3 }}
-                />
-                <span style={{ fontSize: 13, fontWeight: 500 }}>{chk.text}</span>
-              </label>
-              <input
-                className="input input-sm"
-                style={{ marginTop: 6 }}
-                placeholder="可选观测值或核验依据，如：Top-1 = 81.4%，epochs = 90"
-                value={chk.evidence ?? ""}
-                onChange={(e) =>
-                  setSubmitChecks((prev) =>
-                    prev.map((item, i) =>
-                      i === idx ? { ...item, evidence: e.target.value } : item,
-                    ),
-                  )
-                }
-              />
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                <span className="pill pill-brass">{DELIVER_KIND_LABELS[draftSub.deliverKind]}</span>
+                <a
+                  href={draftSub.artifactUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn btn-secondary btn-xs"
+                  style={{ textDecoration: "none" }}
+                >
+                  <span>打开交付链接</span>
+                  <ExternalLink size={12} />
+                </a>
+              </div>
+              <div className="font-mono" style={{ fontSize: 12, color: "var(--ink-secondary)", wordBreak: "break-all" }}>
+                {draftSub.artifactUrl}
+              </div>
+              <div className="font-mono" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+                Commit: {draftSub.actualCommit} · {draftSub.gpuUsed}
+                {draftSub.actualGpuHours !== undefined ? ` · ${draftSub.actualGpuHours} 卡时` : ""}
+              </div>
+              <div style={{ color: "var(--ink-primary)", lineHeight: 1.55 }}>{draftSub.summary}</div>
             </div>
-          ))}
-        </div>
+
+            {draftSub.acceptanceChecks.length > 0 && (
+              <div>
+                <div className="field-label">Agent 验收自查明细</div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {draftSub.acceptanceChecks.map((chk) => (
+                    <div
+                      key={chk.index}
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: 8,
+                        padding: "8px 10px",
+                        background: "var(--bg-parchment-tint)",
+                        border: "1px solid var(--border-subtle)",
+                        borderRadius: 3,
+                        fontSize: 12.5,
+                      }}
+                    >
+                      {chk.passed ? (
+                        <CheckCircle2 size={14} color="var(--pine)" style={{ flexShrink: 0, marginTop: 2 }} />
+                      ) : (
+                        <XCircle size={14} color="var(--crimson)" style={{ flexShrink: 0, marginTop: 2 }} />
+                      )}
+                      <div>
+                        <div style={{ fontWeight: 500 }}>{chk.text}</div>
+                        {chk.evidence && (
+                          <div className="font-mono" style={{ fontSize: 11.5, color: "var(--pine)", marginTop: 2 }}>
+                            {chk.evidence}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </Modal>
 
       {/* Accept Modal */}
@@ -506,7 +306,7 @@ export function ActionModals({
         open={activeModal === "release"}
         onClose={onClose}
         title="释放委托回板"
-        subtitle="熟人互助零违约罚则；公司集群被抢占或腾不出卡时尽早释放即可，让其他同门接力。"
+        subtitle="熟人互助零违约罚则；集群被抢占或腾不出卡时尽早释放即可，让其他同门接力。"
         footer={
           <>
             <button type="button" className="btn btn-secondary" onClick={onClose}>
@@ -533,9 +333,9 @@ export function ActionModals({
       >
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
           {[
-            "公司集群临时被抢占，短期腾不出卡",
+            "集群临时被抢占，短期腾不出卡",
             "队列等待时间过长，先放回给有闲卡的同门",
-            "临时有紧急业务任务，本周抽不出空",
+            "临时有紧急任务，本周抽不出空",
           ].map((preset) => (
             <button
               key={preset}
@@ -557,109 +357,6 @@ export function ActionModals({
           value={releaseReason}
           onChange={(e) => setReleaseReason(e.target.value)}
         />
-      </Modal>
-
-      {/* Derive Follow-up Modal */}
-      <Modal
-        open={activeModal === "derive"}
-        onClose={onClose}
-        title="基于此单追加实验"
-        subtitle={`自动继承 ${quest.id} 的仓库、环境、依赖与交付约定，创建一份新草稿。`}
-        footer={
-          <>
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
-              取消
-            </button>
-            <button
-              type="button"
-              className="btn btn-brass"
-              disabled={busy || !deriveTitle.trim()}
-              onClick={async () => {
-                setBusy(true);
-                try {
-                  const res = await api.deriveQuest(quest.id, {
-                    title: deriveTitle.trim(),
-                    goal: deriveGoal.trim() || undefined,
-                    commit: deriveCommit.trim() || undefined,
-                    deadline: deriveDeadline.trim() || undefined,
-                    reusesEnv: deriveReusesEnv,
-                  });
-                  onClose();
-                  await refreshQuests();
-                  pushToast("success", `已派生追加实验草稿 ${res.quest.id}`);
-                  navigate(questPath(res.quest.id));
-                } catch (err) {
-                  const { message, next } = formatApiError(err);
-                  pushToast("error", message, next);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              <GitBranch size={14} />
-              <span>{busy ? "创建中…" : "生成追加草稿并前往"}</span>
-            </button>
-          </>
-        }
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div>
-            <label className="field-label" htmlFor="drv-title">
-              新实验标题
-            </label>
-            <input
-              id="drv-title"
-              className="input"
-              value={deriveTitle}
-              onChange={(e) => setDeriveTitle(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="field-label" htmlFor="drv-goal">
-              实验目标
-            </label>
-            <textarea
-              id="drv-goal"
-              className="textarea"
-              rows={2}
-              value={deriveGoal}
-              onChange={(e) => setDeriveGoal(e.target.value)}
-            />
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-            <div>
-              <label className="field-label" htmlFor="drv-commit">
-                新 Commit SHA
-              </label>
-              <input
-                id="drv-commit"
-                className="input font-mono"
-                value={deriveCommit}
-                onChange={(e) => setDeriveCommit(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="field-label" htmlFor="drv-deadline">
-                截止日期
-              </label>
-              <input
-                id="drv-deadline"
-                type="date"
-                className="input font-mono"
-                value={deriveDeadline.slice(0, 10)}
-                onChange={(e) => setDeriveDeadline(e.target.value)}
-              />
-            </div>
-          </div>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}>
-            <input
-              type="checkbox"
-              checked={deriveReusesEnv}
-              onChange={(e) => setDeriveReusesEnv(e.target.checked)}
-            />
-            <span>标明「复用环境」丝带（沿用 {quest.reusesEnvFrom ?? quest.id} 的环境与本地数据）</span>
-          </label>
-        </div>
       </Modal>
 
       {/* Decline Directed Quest Modal */}

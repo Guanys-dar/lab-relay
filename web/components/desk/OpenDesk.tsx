@@ -102,15 +102,7 @@ export function OpenDesk({
           )}
         </div>
 
-        <div style={{ display: "flex", gap: 8 }}>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            style={{ flex: 1 }}
-            onClick={() => navigate(`/new?from=${encodeURIComponent(quest.id)}`)}
-          >
-            复制为模板
-          </button>
+        <div style={{ display: "flex", justifyContent: "flex-end" }}>
           <button
             type="button"
             className="btn btn-danger-outline btn-sm"
@@ -218,7 +210,7 @@ export function OpenDesk({
       ) : (
         <div className="alert-bar alert-brass" style={{ marginBottom: 12, fontSize: 12.5 }}>
           <span>
-            尚未登记算力档案，仍可直接接取，或先{" "}
+            尚未同步算力档案，仍可直接接取，或先{" "}
             <button
               type="button"
               className="btn-ghost"
@@ -229,9 +221,9 @@ export function OpenDesk({
                 textDecoration: "underline",
                 fontSize: 12.5,
               }}
-              onClick={() => navigate("/gpus#my-gpu")}
+              onClick={() => navigate("/agent")}
             >
-              登记显卡与本地数据集
+              接入 Agent 自动上报显卡
             </button>
             。
           </span>

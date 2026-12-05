@@ -892,11 +892,16 @@ describe("Lab Relay v2.1 Backend Integration", () => {
   });
 
   it("enforces production hardening: async scrypt, rate limiting, CSRF guard, Idempotency-Key, SSRF block + retry, health/SKILL.md, SSE cap, and DB migrations", async () => {
-    // 1. Async scrypt password hashing
+    // 1. Portable Web Crypto PBKDF2 password hashing + legacy scrypt backward compatibility
     const hashed = await hashPassword("my-secret-pw");
-    assert.ok(hashed.startsWith("scrypt$"));
+    assert.ok(hashed.startsWith("pbkdf2$100000$"));
     assert.equal(await verifyPassword("my-secret-pw", hashed), true);
     assert.equal(await verifyPassword("wrong-pw", hashed), false);
+
+    const legacySalt = "0123456789abcdef0123456789abcdef";
+    const legacyHash = `scrypt$${legacySalt}$${crypto.scryptSync("legacy-pw", legacySalt, 64).toString("hex")}`;
+    assert.equal(await verifyPassword("legacy-pw", legacyHash), true);
+    assert.equal(await verifyPassword("wrong-pw", legacyHash), false);
 
     // 2. DB user_version migration + expired record pruning
     const db = openDatabase(":memory:");

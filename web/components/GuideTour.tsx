@@ -14,31 +14,25 @@ const TOUR_STEPS: TourStep[] = [
   {
     target: "nav-board",
     title: "① 委托板",
-    body: "看全部悬赏、开「只看我机器能接的」，点进卷轴即可接取或验收。",
+    body: "看全部悬赏与顶部待发草稿，开「只看我机器能接的」，点进卷轴一键发布、接取或验收。",
     route: "/board",
   },
   {
     target: "nav-gpus",
     title: "② 空闲算力",
-    body: "有空闲算力时一键切换「此刻空闲 / 夜间常空 / 需排队」，登记本地公共数据集免下载。",
+    body: "查看成员忙闲与本地缓存数据集；在自己的机器卡上一键切「此刻空闲 / 夜间常空 / 需排队 / 暂忙」与公开状态。",
     route: "/gpus",
   },
   {
     target: "nav-agent",
     title: "③ 接入 Agent",
-    body: "领个人令牌，复制 2 行命令 15 秒直连远程 5 工具 MCP，还可配飞书通知。",
+    body: "领个人令牌，复制 2 行命令 15 秒直连远程 MCP，让 Agent 跑腿同步显卡、推草稿与报进度。",
     route: "/agent",
   },
   {
-    target: "btn-publish",
-    title: "④ 张贴委托",
-    body: "查看 Agent 推来的草稿，或直接粘贴 relay.yaml 核验发布。",
-    route: "/new",
-  },
-  {
     target: "user-menu",
-    title: "⑤ 成员与邀请码",
-    body: "查看当前身份、退出切换；管理员在这里生成邀请码拉同门入厅。",
+    title: "④ 护栏与协会管理",
+    body: "打开「六条护栏」、重看页面导览或退出；管理员在这里统一生成邀请码与配置飞书群通知。",
   },
 ];
 
@@ -137,10 +131,8 @@ export function GuideTour({
       aria-modal="true"
       aria-label={`页面导览：${step.title}`}
     >
-      {/* Clickable transparent shield to dismiss when clicking outside card */}
       <div className="tour-click-catcher" onMouseDown={onClose} />
 
-      {/* Gilded Spotlight Frame around target TopBar element */}
       {rect ? (
         <div
           className="tour-spotlight"
@@ -155,7 +147,6 @@ export function GuideTour({
         <div className="tour-fallback-scrim" />
       )}
 
-      {/* Compact Parchment Guide Card */}
       <div
         className="parchment-sheet tour-card"
         style={{

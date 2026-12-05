@@ -6,7 +6,8 @@ import { mapTokenRow, mapUserRow } from "./db";
 
 export const SESSION_COOKIE_NAME = "lr_session";
 const SESSION_TTL_SECONDS = 14 * 24 * 60 * 60; // 14 days
-const SCRYPT_KEYLEN = 64;
+const PBKDF2_ITERATIONS = 100_000;
+const PBKDF2_HASH_BYTES = 32;
 
 export interface AuthContext {
   user: User;
@@ -19,6 +20,47 @@ export function sha256Hex(input: string): string {
   return crypto.createHash("sha256").update(input, "utf8").digest("hex");
 }
 
+function bytesToHex(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | null {
+  if (hex.length === 0 || hex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(hex)) {
+    return null;
+  }
+  const buf = new ArrayBuffer(hex.length / 2);
+  const out = new Uint8Array(buf);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+async function pbkdf2Derive(
+  password: string,
+  salt: Uint8Array<ArrayBuffer>,
+  iterations: number,
+  byteLen: number,
+): Promise<Uint8Array> {
+  const keyMaterial = await globalThis.crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await globalThis.crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
+    keyMaterial,
+    byteLen * 8,
+  );
+  return new Uint8Array(bits);
+}
+
 function scryptAsync(password: string, salt: string, keylen: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     crypto.scrypt(password, salt, keylen, (err, derivedKey) => {
@@ -29,24 +71,41 @@ function scryptAsync(password: string, salt: string, keylen: number): Promise<Bu
 }
 
 export async function hashPassword(password: string): Promise<string> {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const derived = (await scryptAsync(password, salt, SCRYPT_KEYLEN)).toString("hex");
-  return `scrypt$${salt}$${derived}`;
+  const salt = new Uint8Array(new ArrayBuffer(16));
+  globalThis.crypto.getRandomValues(salt);
+  const derived = await pbkdf2Derive(password, salt, PBKDF2_ITERATIONS, PBKDF2_HASH_BYTES);
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${bytesToHex(salt)}$${bytesToHex(derived)}`;
 }
 
 export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   const parts = storedHash.split("$");
-  if (parts.length !== 3 || parts[0] !== "scrypt") {
-    return false;
+
+  // Portable Web Crypto PBKDF2-SHA256 format (Node 24+ & Cloudflare Workers)
+  if (parts.length === 4 && parts[0] === "pbkdf2") {
+    const iterations = Number(parts[1]);
+    const salt = hexToBytes(parts[2]);
+    const expected = hexToBytes(parts[3]);
+    if (!Number.isInteger(iterations) || iterations < 10_000 || iterations > 1_000_000 || !salt || !expected) {
+      return false;
+    }
+    const derived = await pbkdf2Derive(password, salt, iterations, expected.length);
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
   }
-  const [, salt, expectedHex] = parts;
-  if (!salt || !expectedHex) return false;
-  const expectedBuf = Buffer.from(expectedHex, "hex");
-  const derivedBuf = await scryptAsync(password, salt, expectedBuf.length);
-  if (derivedBuf.length !== expectedBuf.length) {
-    return false;
+
+  // Legacy Node scrypt format (backward compatibility with existing local SQLite DBs)
+  if (parts.length === 3 && parts[0] === "scrypt") {
+    const [, salt, expectedHex] = parts;
+    if (!salt || !expectedHex) return false;
+    const expectedBuf = Buffer.from(expectedHex, "hex");
+    const derivedBuf = await scryptAsync(password, salt, expectedBuf.length);
+    if (derivedBuf.length !== expectedBuf.length) {
+      return false;
+    }
+    return crypto.timingSafeEqual(derivedBuf, expectedBuf);
   }
-  return crypto.timingSafeEqual(derivedBuf, expectedBuf);
+
+  return false;
 }
 
 export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
