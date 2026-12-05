@@ -55,6 +55,7 @@ export function Modal({
             className="btn btn-ghost btn-xs"
             onClick={onClose}
             aria-label="关闭弹窗"
+            title="关闭"
           >
             <X size={16} />
           </button>

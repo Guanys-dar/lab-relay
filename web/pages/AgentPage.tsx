@@ -459,11 +459,11 @@ npm run cli -- run LR-0001`;
           )}
 
           {snippetTab === "cli" && (
-            <CodeBlock title="lab-relay CLI 常用命令" code={cliSnippet} />
+            <CodeBlock title="lab-relay CLI 常用命令" code={cliSnippet} wrap />
           )}
 
           {snippetTab === "skill" && (
-            <CodeBlock title="agent/SKILL.md 使用说明" code={skillSnippet} />
+            <CodeBlock title="agent/SKILL.md 使用说明" code={skillSnippet} wrap />
           )}
         </section>
 
@@ -820,6 +820,8 @@ npm run cli -- run LR-0001`;
                         <button
                           type="button"
                           className="btn btn-danger-ghost btn-xs"
+                          title="删除通知通道"
+                          aria-label={`删除通知通道 ${wh.name}`}
                           onClick={() => void handleDeleteWebhook(wh)}
                         >
                           <Trash2 size={13} />

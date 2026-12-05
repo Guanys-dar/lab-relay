@@ -115,6 +115,12 @@ export interface GpuMatchResult {
 
 const REDACTED_COMMAND_PLACEHOLDER = "[接取后可见]";
 const COMMIT_SHA_RE = /^[0-9a-f]{7,40}$/i;
+const CLAIM_PLAN_LABELS: Record<ClaimPlan, string> = {
+  immediate: "立刻开跑",
+  queued: "排入队列",
+  tonight: "预计今晚",
+  weekend: "周末空闲",
+};
 
 function cloneQuest(quest: Quest): Quest {
   return structuredClone(quest);
@@ -307,7 +313,7 @@ export function transitionQuest(
           questId: next.id,
           actorId: actor.userId,
           type: "claimed",
-          summary: `接取了委托（计划：${action.plan}）`,
+          summary: `接取了委托（计划：${CLAIM_PLAN_LABELS[action.plan] ?? action.plan}）`,
           payload: {
             plan: action.plan,
             gpuProfileId: action.gpuProfileId ?? null,

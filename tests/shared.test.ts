@@ -393,6 +393,7 @@ describe("state machine transitions & human/agent boundaries", () => {
     assert.equal(claimed.quest.state, "claimed");
     assert.equal(claimed.quest.phase, "preparing");
     assert.equal(claimed.quest.assigneeId, "user-senior");
+    assert.equal(claimed.event.summary, "接取了委托（计划：预计今晚）");
 
     // Senior's agent reports progress
     const prog = transitionQuest(

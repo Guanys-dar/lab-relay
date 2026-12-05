@@ -1043,6 +1043,7 @@ export function QuestActionDesk({
                   title="报错日志尾段"
                   code={quest.returnInfo.logExcerpt}
                   maxHeight={220}
+                  wrap
                 />
               )}
             </div>

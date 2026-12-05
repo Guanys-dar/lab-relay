@@ -358,6 +358,8 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                     type="button"
                     className={`btn btn-xs ${copiedCmd ? "btn-pine" : "btn-secondary"}`}
                     style={{ height: 22, padding: "0 6px" }}
+                    aria-label={copiedCmd ? "已复制预检推送命令" : "复制预检推送命令"}
+                    title="复制命令"
                     onClick={async () => {
                       if (await copyToClipboard("npm run cli -- draft --run-smoke")) {
                         setCopiedCmd(true);
@@ -524,6 +526,7 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                           className="btn btn-danger-ghost btn-sm"
                           onClick={() => void handleDeleteDraft(draft)}
                           title="删除草稿"
+                          aria-label={`删除草稿 ${draft.id}`}
                         >
                           <Trash2 size={14} />
                         </button>
@@ -951,6 +954,8 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                             <button
                               type="button"
                               className="btn btn-danger-ghost btn-xs"
+                              title="删除依赖"
+                              aria-label="删除此条数据依赖"
                               onClick={() =>
                                 setManifest({
                                   ...manifest,
@@ -1113,6 +1118,8 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                           type="button"
                           className="btn btn-danger-ghost btn-xs"
                           disabled={manifest.acceptance.length <= 1}
+                          title="删除验收项"
+                          aria-label="删除此条验收项"
                           onClick={() =>
                             setManifest({
                               ...manifest,

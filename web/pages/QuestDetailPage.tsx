@@ -34,6 +34,7 @@ import {
   formatDeadline,
   formatDiskGb,
   formatRelativeTime,
+  formatVersionTag,
 } from "../lib/format";
 import { navigate, questPath } from "../lib/router";
 
@@ -299,10 +300,19 @@ export function QuestDetailPage({ questId }: { questId: string }) {
                 <span className="nowrap">{getQuestGpuHours(quest.spec.gpu)} 卡时</span>
               </div>
               <div className="metric-sub">
-                约 <span className="font-mono nowrap">{quest.spec.gpu.estHours}h</span>（上限{" "}
-                <span className="font-mono nowrap">{quest.spec.gpu.maxHours}h</span>）·{" "}
-                <span style={{ color: quest.spec.gpu.resumable ? "var(--pine)" : "var(--ink-secondary)" }}>
-                  {quest.spec.gpu.resumable ? "可断点续跑" : "单次跑完"}
+                <span className="nowrap">
+                  约 <span className="font-mono">{quest.spec.gpu.estHours}h</span>（上限{" "}
+                  <span className="font-mono">{quest.spec.gpu.maxHours}h</span>）
+                </span>{" "}
+                ·{" "}
+                <span
+                  className="nowrap"
+                  style={{
+                    display: "inline-block",
+                    color: quest.spec.gpu.resumable ? "var(--pine)" : "var(--ink-secondary)",
+                  }}
+                >
+                  {quest.spec.gpu.resumable ? "可断点续跑" : "需连续运行"}
                 </span>
               </div>
             </div>
@@ -698,7 +708,8 @@ export function QuestDetailPage({ questId }: { questId: string }) {
                                 <strong className="font-mono">{dep.name || dep.id}</strong>
                                 <span className="pill pill-muted font-mono">{dep.id}</span>
                                 <span className="font-mono" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
-                                  v{dep.version} · <span className="nowrap">{dep.sizeLabel}</span>
+                                  <span className="nowrap">{formatVersionTag(dep.version)}</span> ·{" "}
+                                  <span className="nowrap">{dep.sizeLabel}</span>
                                 </span>
                               </div>
                               {dep.envVar && (
@@ -745,7 +756,8 @@ export function QuestDetailPage({ questId }: { questId: string }) {
                           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                             <strong className="font-mono">{dep.name || dep.id}</strong>
                             <span className="font-mono" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
-                              {dep.version} · <span className="nowrap">{dep.sizeLabel}</span>
+                              <span className="nowrap">{formatVersionTag(dep.version)}</span> ·{" "}
+                              <span className="nowrap">{dep.sizeLabel}</span>
                             </span>
                             <span className="pill pill-ochre">私有依赖</span>
                           </div>
@@ -828,7 +840,7 @@ export function QuestDetailPage({ questId }: { questId: string }) {
                     )
                       .filter(([, , cmd]) => Boolean(cmd))
                       .map(([key, label, cmd]) => (
-                        <CodeBlock key={key} title={`${key} · ${label}`} code={cmd!} />
+                        <CodeBlock key={key} title={`${key} · ${label}`} code={cmd!} wrap />
                       ))}
                   </div>
                 )}

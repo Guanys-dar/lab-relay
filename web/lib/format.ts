@@ -63,6 +63,12 @@ export function formatDiskGb(gb: number): string {
   return `${Math.round(gb)} GB`;
 }
 
+export function formatVersionTag(version: string): string {
+  const trimmed = version.trim();
+  if (!trimmed) return "";
+  return /^v/i.test(trimmed) ? trimmed : `v${trimmed}`;
+}
+
 export function formatGpuHours(quest: Quest): string {
   const hrs = getQuestGpuHours(quest.spec.gpu);
   return `${hrs} 卡时`;

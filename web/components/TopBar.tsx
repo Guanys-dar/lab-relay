@@ -130,6 +130,7 @@ export function TopBar({ route }: { route: AppRoute }) {
                 onClick={() => setMenuOpen((v) => !v)}
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
+                aria-label={`用户菜单：${user.displayName}`}
                 title={user.displayName}
               >
                 <UserSealAvatar displayName={user.displayName} seed={user.username} size={32} />

@@ -3,6 +3,14 @@ import { AlertCircle, ArrowRight, KeyRound, ShieldCheck } from "lucide-react";
 import { api, formatApiError } from "../api";
 import { useApp } from "../context/AppContext";
 import { BrassPin, GuildCrest } from "../components/GuildSvg";
+import { navigate, parseLocation } from "../lib/router";
+
+function landAfterAuth(): void {
+  const current = parseLocation();
+  if (current.page !== "quest") {
+    navigate("/", { replace: true });
+  }
+}
 
 export function GuildGatePage() {
   const { needsBootstrap, setAuthenticatedUser, pushToast } = useApp();
@@ -29,6 +37,7 @@ export function GuildGatePage() {
         title: title.trim() || undefined,
       });
       setAuthenticatedUser(res.user);
+      landAfterAuth();
       pushToast("success", `欢迎入厅，${res.user.displayName}`, "首位管理员初始化完成");
     } catch (err) {
       setError(formatApiError(err));
@@ -47,6 +56,7 @@ export function GuildGatePage() {
         password,
       });
       setAuthenticatedUser(res.user);
+      landAfterAuth();
       pushToast("success", `欢迎回来，${res.user.displayName}`);
     } catch (err) {
       setError(formatApiError(err));
@@ -68,6 +78,7 @@ export function GuildGatePage() {
         title: title.trim() || undefined,
       });
       setAuthenticatedUser(res.user);
+      landAfterAuth();
       pushToast("success", `欢迎加入算力搭子，${res.user.displayName}`);
     } catch (err) {
       setError(formatApiError(err));

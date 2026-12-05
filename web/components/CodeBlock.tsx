@@ -6,10 +6,12 @@ export function CodeBlock({
   title,
   code,
   maxHeight,
+  wrap = false,
 }: {
   title: string;
   code: string;
   maxHeight?: number;
+  wrap?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -29,13 +31,14 @@ export function CodeBlock({
           type="button"
           className={`btn btn-xs ${copied ? "btn-pine" : "btn-secondary"}`}
           onClick={handleCopy}
+          aria-label={copied ? "已复制内容" : `复制 ${title}`}
         >
           {copied ? <Check size={12} /> : <Copy size={12} />}
           <span>{copied ? "已复制" : "复制"}</span>
         </button>
       </div>
       <pre
-        className="code-block-pre"
+        className={`code-block-pre ${wrap ? "wrap" : ""}`}
         style={maxHeight ? { maxHeight } : undefined}
       >
         {code}

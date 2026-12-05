@@ -321,21 +321,21 @@ export function GpusPage() {
           ))}
         </div>
 
-        <div className="search-box" style={{ width: 256 }}>
+        <div className="search-box gpus-search-box">
           <Search size={13} className="search-icon" />
           <input
             type="search"
-            placeholder="按数据集或显卡筛选（如 ImageNet）…"
+            placeholder="搜数据集或显卡（如 ImageNet）"
             value={datasetQuery}
             onChange={(e) => setDatasetQuery(e.target.value)}
-            aria-label="按数据集筛选算力"
+            aria-label="按数据集或显卡筛选算力"
           />
           {datasetQuery && (
             <button
               type="button"
               className="search-clear"
               onClick={() => setDatasetQuery("")}
-              aria-label="清空"
+              aria-label="清空筛选"
             >
               <X size={13} />
             </button>
@@ -859,6 +859,7 @@ export function GpusPage() {
                     style={{ padding: "0 10px" }}
                     onClick={() => void handleDeleteProfile()}
                     title="删除该算力档案"
+                    aria-label="删除该算力档案"
                   >
                     <Trash2 size={15} />
                   </button>
@@ -907,6 +908,8 @@ export function GpusPage() {
                 <button
                   type="button"
                   className={`btn btn-xs ${copiedSync ? "btn-pine" : "btn-secondary"}`}
+                  aria-label={copiedSync ? "已复制算力同步命令" : "复制算力同步命令"}
+                  title="复制命令"
                   onClick={async () => {
                     if (await copyToClipboard("npm run cli -- gpu sync")) {
                       setCopiedSync(true);

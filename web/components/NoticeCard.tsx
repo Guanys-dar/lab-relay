@@ -202,7 +202,7 @@ export function NoticeCard({
                 }
               />
             </div>
-            <div style={{ fontSize: 12, color: "var(--teal-wax)", lineHeight: 1.4 }}>
+            <div style={{ fontSize: 11.5, color: "var(--teal-wax)", lineHeight: 1.35 }}>
               <strong>{quest.phase ? PHASE_LABELS[quest.phase] : "进行中"}</strong>
               {quest.progress?.percent !== undefined && (
                 <span className="font-mono nowrap"> · {quest.progress.percent}%</span>
@@ -226,10 +226,10 @@ export function NoticeCard({
               background: "var(--crimson-soft)",
               border: "1px solid var(--crimson-border)",
               borderRadius: 3,
-              padding: "5px 8px",
-              fontSize: 12,
+              padding: "4px 8px",
+              fontSize: 11.5,
               color: "var(--crimson)",
-              lineHeight: 1.4,
+              lineHeight: 1.35,
             }}
           >
             已退回：{quest.returnInfo ? RETURN_CATEGORY_LABELS[quest.returnInfo.category] : "运行异常"}
@@ -245,10 +245,10 @@ export function NoticeCard({
               background: "var(--ochre-soft)",
               border: "1px solid var(--ochre-border)",
               borderRadius: 3,
-              padding: "5px 8px",
-              fontSize: 12,
+              padding: "4px 8px",
+              fontSize: 11.5,
               color: "var(--ochre)",
-              lineHeight: 1.4,
+              lineHeight: 1.35,
             }}
           >
             已暂停运行，等待委托人决定继续或撤下
@@ -258,7 +258,7 @@ export function NoticeCard({
 
       {viewerCanTakeOpen && match.bestGpu && (
         <div className="notice-zone-4">
-          <div style={{ fontSize: 12, color: "var(--pine)", fontWeight: 500 }}>
+          <div style={{ fontSize: 11.5, color: "var(--pine)", fontWeight: 500, lineHeight: 1.35 }}>
             ✓ 你的{" "}
             <span className="font-mono nowrap">
               {match.bestGpu.gpuCount}×{match.bestGpu.gpuModel}
