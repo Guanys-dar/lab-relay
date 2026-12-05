@@ -726,7 +726,7 @@ export function ActionModals({
                     onClose();
                     await refreshQuests();
                     pushToast("success", `草稿 ${quest.id} 已删除`);
-                    navigate("/");
+                    navigate("/board");
                   } catch (err) {
                     const { message, next } = formatApiError(err);
                     pushToast("error", message, next);

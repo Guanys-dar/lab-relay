@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 export type AppRoute =
+  | { page: "home"; query: URLSearchParams; anchor?: string }
   | { page: "board"; query: URLSearchParams; anchor?: string }
   | { page: "quest"; questId: string; query: URLSearchParams; anchor?: string }
   | { page: "gpus"; query: URLSearchParams; anchor?: string }
@@ -42,6 +43,9 @@ export function parseLocation(loc: Location = window.location): AppRoute {
     };
   }
 
+  if (normalized === "/board") {
+    return { page: "board", query, anchor };
+  }
   if (normalized === "/gpus") {
     return { page: "gpus", query, anchor };
   }
@@ -55,7 +59,7 @@ export function parseLocation(loc: Location = window.location): AppRoute {
     return { page: "rules", query, anchor };
   }
 
-  return { page: "board", query, anchor };
+  return { page: "home", query, anchor };
 }
 
 export function questPath(questId: string): string {

@@ -211,7 +211,7 @@ export function RulesPage() {
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={() => navigate("/")}
+                onClick={() => navigate("/board")}
               >
                 <span>去委托板看看</span>
                 <ArrowRight size={13} />

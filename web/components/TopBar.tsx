@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Bell,
   ChevronDown,
+  Compass,
   Cpu,
   Feather,
   KeyRound,
@@ -13,7 +14,13 @@ import { navigate, type AppRoute } from "../lib/router";
 import { AdminInviteModal } from "./AdminInviteModal";
 import { GuildCrest, UserSealAvatar } from "./GuildSvg";
 
-export function TopBar({ route }: { route: AppRoute }) {
+export function TopBar({
+  route,
+  onStartTour,
+}: {
+  route: AppRoute;
+  onStartTour: () => void;
+}) {
   const {
     user,
     myGpus,
@@ -64,8 +71,17 @@ export function TopBar({ route }: { route: AppRoute }) {
             <nav className="nav-links" aria-label="主导航">
               <button
                 type="button"
-                className={`nav-link ${route.page === "board" || route.page === "quest" ? "active" : ""}`}
+                className={`nav-link ${route.page === "home" ? "active" : ""}`}
                 onClick={() => navigate("/")}
+              >
+                <span>主页</span>
+              </button>
+
+              <button
+                type="button"
+                data-tour="nav-board"
+                className={`nav-link ${route.page === "board" || route.page === "quest" ? "active" : ""}`}
+                onClick={() => navigate("/board")}
               >
                 <span>委托板</span>
                 {turnCount > 0 && <span className="nav-badge">{turnCount}</span>}
@@ -73,6 +89,7 @@ export function TopBar({ route }: { route: AppRoute }) {
 
               <button
                 type="button"
+                data-tour="nav-gpus"
                 className={`nav-link ${route.page === "gpus" ? "active" : ""}`}
                 onClick={() => navigate("/gpus")}
               >
@@ -82,6 +99,7 @@ export function TopBar({ route }: { route: AppRoute }) {
 
               <button
                 type="button"
+                data-tour="nav-agent"
                 className={`nav-link ${route.page === "agent" ? "active" : ""}`}
                 onClick={() => navigate("/agent")}
               >
@@ -116,6 +134,7 @@ export function TopBar({ route }: { route: AppRoute }) {
 
             <button
               type="button"
+              data-tour="btn-publish"
               className="btn btn-primary"
               onClick={() => navigate("/new")}
               aria-label="张贴新委托"
@@ -127,6 +146,7 @@ export function TopBar({ route }: { route: AppRoute }) {
             <div className="user-menu-wrap" ref={menuRef}>
               <button
                 type="button"
+                data-tour="user-menu"
                 className="user-menu-trigger"
                 onClick={() => setMenuOpen((v) => !v)}
                 aria-expanded={menuOpen}
@@ -180,6 +200,20 @@ export function TopBar({ route }: { route: AppRoute }) {
                       <span>{liveConnected ? "大厅实时同步正常" : "实时连接重试中"}</span>
                     </div>
                   </div>
+
+                  <button
+                    type="button"
+                    className="user-dropdown-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onStartTour();
+                    }}
+                  >
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                      <Compass size={14} color="var(--brass-dark)" />
+                      <span>页面点击导览</span>
+                    </span>
+                  </button>
 
                   <button
                     type="button"
@@ -259,30 +293,40 @@ export function TopBar({ route }: { route: AppRoute }) {
           </div>
         </div>
 
-        {/* Mobile 2nd row navigation */}
+        {/* Mobile 2nd row navigation (5 compact items, mirrored data-tour attributes) */}
         <nav className="topbar-mobile-nav" aria-label="移动主导航">
           <button
             type="button"
-            className={route.page === "board" || route.page === "quest" ? "active" : ""}
+            className={route.page === "home" ? "active" : ""}
             onClick={() => navigate("/")}
+          >
+            <span>主页</span>
+          </button>
+          <button
+            type="button"
+            data-tour="nav-board"
+            className={route.page === "board" || route.page === "quest" ? "active" : ""}
+            onClick={() => navigate("/board")}
           >
             <span>委托板</span>
             {turnCount > 0 && <span className="nav-badge">{turnCount}</span>}
           </button>
           <button
             type="button"
+            data-tour="nav-gpus"
             className={route.page === "gpus" ? "active" : ""}
             onClick={() => navigate("/gpus")}
           >
-            <span>空闲算力</span>
+            <span>算力</span>
             {hasIdleGpuNow && <span className="nav-dot-pine" />}
           </button>
           <button
             type="button"
+            data-tour="nav-agent"
             className={route.page === "agent" ? "active" : ""}
             onClick={() => navigate("/agent")}
           >
-            <span>接入 Agent</span>
+            <span>Agent</span>
           </button>
           <button
             type="button"

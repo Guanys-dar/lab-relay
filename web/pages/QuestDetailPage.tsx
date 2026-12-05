@@ -111,7 +111,7 @@ export function QuestDetailPage({ questId }: { questId: string }) {
           <p style={{ margin: "0 0 18px", color: "var(--ink-muted)" }}>
             {error || "未找到对应委托，或当前账号无查看权限。"}
           </p>
-          <button type="button" className="btn btn-primary" onClick={() => navigate("/")}>
+          <button type="button" className="btn btn-primary" onClick={() => navigate("/board")}>
             <ArrowLeft size={14} />
             <span>返回委托板</span>
           </button>
@@ -188,7 +188,7 @@ export function QuestDetailPage({ questId }: { questId: string }) {
           type="button"
           className="btn btn-ghost btn-sm"
           style={{ paddingLeft: 4 }}
-          onClick={() => navigate("/")}
+          onClick={() => navigate("/board")}
         >
           <ArrowLeft size={15} />
           <span>返回委托板</span>
