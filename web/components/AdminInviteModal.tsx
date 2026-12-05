@@ -118,7 +118,7 @@ export function AdminInviteModal({
             <input
               id="invite-note"
               className="input input-sm"
-              placeholder="如：25级硕士新生 / 师兄陈牧"
+              placeholder="如：25级硕士新生 / A100 节点成员"
               value={note}
               onChange={(e) => setNote(e.target.value)}
             />

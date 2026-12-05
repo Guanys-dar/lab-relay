@@ -20,7 +20,7 @@ const TOUR_STEPS: TourStep[] = [
   {
     target: "nav-gpus",
     title: "② 空闲算力",
-    body: "师兄一键切换「此刻空闲 / 夜间常空 / 需排队」，登记本地公共数据集免下载。",
+    body: "有空闲算力时一键切换「此刻空闲 / 夜间常空 / 需排队」，登记本地公共数据集免下载。",
     route: "/gpus",
   },
   {

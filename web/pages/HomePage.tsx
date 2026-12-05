@@ -83,7 +83,7 @@ export function HomePage({ onStartTour }: { onStartTour: () => void }) {
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <h1 className="home-hero-title">算力搭子 · 冒险家委托厅</h1>
                   <p className="home-hero-sub">
-                    师弟发调通的实验，师兄用闲卡跑完交回；Agent 跑腿，人只点拍板。
+                    把调通的实验贴上板，有空闲算力的成员接走跑完交回；Agent 跑腿，人只点拍板。
                   </p>
                 </div>
               </div>
@@ -170,7 +170,7 @@ export function HomePage({ onStartTour }: { onStartTour: () => void }) {
               <h2 className="font-serif" style={{ margin: 0, fontSize: 17.5, fontWeight: 700 }}>
                 我是委托人
               </h2>
-              <span className="pill pill-crimson">师弟 · 发实验</span>
+              <span className="pill pill-crimson">发实验</span>
             </div>
 
             <ol className="home-steps-list">
@@ -235,7 +235,7 @@ export function HomePage({ onStartTour }: { onStartTour: () => void }) {
               <h2 className="font-serif" style={{ margin: 0, fontSize: 17.5, fontWeight: 700 }}>
                 我是冒险者
               </h2>
-              <span className="pill pill-pine">师兄 · 帮跑卡</span>
+              <span className="pill pill-pine">帮跑卡</span>
             </div>
 
             <ol className="home-steps-list">

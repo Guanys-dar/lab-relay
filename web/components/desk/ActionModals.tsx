@@ -450,7 +450,7 @@ export function ActionModals({
           <input
             id="accept-note"
             className="input"
-            placeholder="如：非常感谢师兄帮忙跑完，结果很完整，回校请喝咖啡！"
+            placeholder="如：非常感谢帮忙跑完，结果很完整，下次请喝咖啡！"
             value={acceptNote}
             onChange={(e) => setAcceptNote(e.target.value)}
           />
@@ -693,7 +693,7 @@ export function ActionModals({
       >
         <input
           className="input"
-          placeholder="如：最近公司集群满载，建议先改为开放委托给其他师兄"
+          placeholder="如：最近集群满载，建议先改为开放委托给其他成员"
           value={declineReason}
           onChange={(e) => setDeclineReason(e.target.value)}
         />
