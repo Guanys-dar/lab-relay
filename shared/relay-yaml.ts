@@ -573,45 +573,67 @@ export function evaluateReadiness(
   const secretFindings = findings.filter((f) => f.kind === "secret");
   const pathFindings = findings.filter((f) => f.kind === "local_path");
 
-  const hasTitleAndGoal =
-    spec.title.trim().length >= 4 &&
-    spec.goal.trim().length >= 8 &&
-    spec.context.trim().length >= 4;
-  checks.push({
-    id: "title_goal_context",
-    label: "标题、目标与背景完整",
-    passed: hasTitleAndGoal,
-    severity: "blocker",
-    detail: hasTitleAndGoal
-      ? "已填写标题、目标与实验背景"
-      : "请补全标题（>=4字）、实验目标（>=8字）与背景说明",
-  });
-
+  // Guardrail 1: Reproducible experiment specification
+  const specGaps: string[] = [];
+  if (spec.title.trim().length < 4 || spec.goal.trim().length < 8 || spec.context.trim().length < 4) {
+    specGaps.push("标题(>=4字)/目标(>=8字)/背景");
+  }
   const validCommit = COMMIT_SHA_RE.test(spec.commit.trim());
   const validRepo =
     /^https?:\/\/\S+$/i.test(spec.repoUrl.trim()) ||
     /^git@[\w.-]+:[\w./-]+$/i.test(spec.repoUrl.trim());
+  if (!validCommit || !validRepo) {
+    specGaps.push("仓库地址与 7–40 位 Commit SHA");
+  }
+  if (spec.env.trim().length < 4) {
+    specGaps.push("运行环境说明");
+  }
+  const hasBadInputs = spec.inputs.some(
+    (dep) =>
+      !dep.id.trim() ||
+      !dep.version.trim() ||
+      !dep.sizeLabel.trim() ||
+      (dep.kind === "private_data" && (!dep.uri?.trim() || !dep.access?.trim())),
+  );
+  if (hasBadInputs) {
+    specGaps.push("依赖版本/体量（private_data 须填 uri 与 access）");
+  }
+  if (!spec.commands.smoke.trim() || !spec.commands.run.trim()) {
+    specGaps.push("smoke 与 run 命令");
+  }
+  if (spec.smokeRef.summary.trim().length < 8) {
+    specGaps.push("冒烟参考区间(>=8字)");
+  }
+  if (!VALID_DELIVER_KINDS.has(spec.deliver.kind) || !spec.deliver.target.trim()) {
+    specGaps.push("结果交付方式与目标地址");
+  }
+  const acceptanceOk =
+    spec.acceptance.length >= 1 &&
+    spec.acceptance.every((a) => a.text.trim().length > 0) &&
+    spec.acceptance.some((a) => Boolean(a.check?.trim()));
+  if (!acceptanceOk) {
+    specGaps.push("至少 1 条含 check 的可核验验收点");
+  }
+  if (!ISO_DATE_RE.test(spec.deadline.trim())) {
+    specGaps.push("有效截止日期(YYYY-MM-DD)");
+  }
+  if (spec.mode === "directed" && !spec.targetUserId?.trim()) {
+    specGaps.push("指名委托目标成员");
+  }
   checks.push({
-    id: "pinned_commit",
-    label: "代码仓库与固定提交号（Commit SHA）",
-    passed: validCommit && validRepo,
+    id: "reproducible_spec",
+    label: "可复现规格齐全（提交号、冒烟参考、依赖与可核验验收点）",
+    passed: specGaps.length === 0,
     severity: "blocker",
     detail:
-      validCommit && validRepo
-        ? `已锁定提交 ${spec.commit.trim().slice(0, 10)}`
-        : "必须提供有效的代码仓库地址与 7–40 位十六进制 Git Commit SHA",
+      specGaps.length === 0
+        ? `已锁定 ${spec.commit.trim().slice(0, 10)}，含 ${spec.inputs.length} 项依赖与 ${spec.acceptance.length} 条验收点`
+        : `待补全：${specGaps.join("、")}`,
   });
 
-  const hasEnv = spec.env.trim().length >= 4;
-  checks.push({
-    id: "env_specified",
-    label: "运行环境说明",
-    passed: hasEnv,
-    severity: "blocker",
-    detail: hasEnv ? "已写明环境与依赖安装方式" : "请写明运行环境（Python/CUDA/容器或锁文件）",
-  });
-
+  // Guardrail 2: Grounded resource estimates & resumability for >8h runs
   const g = spec.gpu;
+  const resourceGaps: string[] = [];
   const gpuNumbersOk =
     g.type.trim().length > 0 &&
     Number.isInteger(g.count) &&
@@ -621,135 +643,27 @@ export function evaluateReadiness(
     g.estHours > 0 &&
     g.maxHours >= g.estHours &&
     g.humanEffort.trim().length > 0;
-  const hasBasis = g.basis.trim().length >= 12;
-  checks.push({
-    id: "gpu_and_basis",
-    label: "算力规格与实测预估依据",
-    passed: gpuNumbersOk && hasBasis,
-    severity: "blocker",
-    detail:
-      gpuNumbersOk && hasBasis
-        ? `${g.count}×${g.type}，预计 ${g.estHours}h（上限 ${g.maxHours}h），预估有实测依据`
-        : "请补齐 GPU 型号/卡数/显存/磁盘/预计与上限时长/人工投入，并写明 >=12 字的实测预估依据",
-  });
-
-  const needsResume = g.estHours > 8;
-  const resumeOk = !needsResume || g.resumable === true;
-  checks.push({
-    id: "resumable_if_long",
-    label: "长任务断点续跑要求（>8 小时必填）",
-    passed: resumeOk,
-    severity: "blocker",
-    detail: needsResume
-      ? resumeOk
-        ? "预计超过 8 小时，已支持断点续跑"
-        : "预计耗时超过 8 小时的实验必须支持断点续跑（gpu.resumable: true）"
-      : "预计不超过 8 小时，不强制断点续跑",
-  });
-
-  const badInputs = spec.inputs.filter((dep) => {
-    if (!dep.id.trim() || !dep.version.trim() || !dep.sizeLabel.trim()) return true;
-    if (dep.kind === "private_data" && (!dep.uri?.trim() || !dep.access?.trim())) return true;
-    return false;
-  });
-  checks.push({
-    id: "inputs_complete",
-    label: "数据与依赖描述完整",
-    passed: badInputs.length === 0,
-    severity: "blocker",
-    detail:
-      badInputs.length === 0
-        ? spec.inputs.length > 0
-          ? `共 ${spec.inputs.length} 项输入依赖，均已写清版本与体量`
-          : "无额外数据依赖"
-        : "所有依赖须写清 id、version、sizeLabel；私有数据（private_data）须填写 uri 与 access（接取前自动脱敏）",
-  });
-
-  const cmdsOk =
-    spec.commands.smoke.trim().length > 0 && spec.commands.run.trim().length > 0;
-  checks.push({
-    id: "commands_complete",
-    label: "冒烟命令与正式运行命令",
-    passed: cmdsOk,
-    severity: "blocker",
-    detail: cmdsOk ? "已提供 smoke 与 run 命令" : "必须提供 commands.smoke 与 commands.run",
-  });
-
-  const smokeRefOk = spec.smokeRef.summary.trim().length >= 8;
-  checks.push({
-    id: "smoke_reference",
-    label: "冒烟参考区间",
-    passed: smokeRefOk,
-    severity: "blocker",
-    detail: smokeRefOk
-      ? "已写明冒烟参考输出区间，供冒险者侧自动比对"
-      : "请填写至少 8 字的冒烟参考区间（例如 50 step loss 范围与单步耗时）",
-  });
-
-  if (spec.smokeRef.maxMinutes !== undefined && spec.smokeRef.maxMinutes > 15) {
-    checks.push({
-      id: "smoke_duration_warn",
-      label: "冒烟耗时建议",
-      passed: false,
-      severity: "warning",
-      detail: `冒烟预计 ${spec.smokeRef.maxMinutes} 分钟，建议控制在 10–15 分钟内以便快速排雷`,
-    });
+  if (!gpuNumbersOk) {
+    resourceGaps.push("GPU 型号/卡数/显存/磁盘/时长/人工投入");
   }
-
-  const deliverOk =
-    VALID_DELIVER_KINDS.has(spec.deliver.kind) && spec.deliver.target.trim().length > 0;
-  checks.push({
-    id: "delivery_target",
-    label: "结果交付方式与去处",
-    passed: deliverOk,
-    severity: "blocker",
-    detail: deliverOk
-      ? `交付方式：${spec.deliver.kind} → ${spec.deliver.target}`
-      : "请写明结果交付方式（pr / link / other）及目标地址",
-  });
-
-  if (spec.deliver.kind === "pr" && !spec.deliver.branch?.trim()) {
-    checks.push({
-      id: "pr_branch_warn",
-      label: "PR 目标分支建议",
-      passed: false,
-      severity: "warning",
-      detail: "交付方式为 pr 时，建议同时写明推荐分支名（deliver.branch）",
-    });
+  if (g.basis.trim().length < 12) {
+    resourceGaps.push("实测预估依据(>=12字)");
   }
-
-  const hasAcceptance =
-    spec.acceptance.length >= 1 &&
-    spec.acceptance.every((a) => a.text.trim().length > 0);
-  const hasVerifiableCheck = spec.acceptance.some((a) => Boolean(a.check?.trim()));
+  if (g.estHours > 8 && g.resumable !== true) {
+    resourceGaps.push("超过 8 小时必须支持断点续跑(gpu.resumable: true)");
+  }
   checks.push({
-    id: "acceptance_checks",
-    label: "可核验的验收清单",
-    passed: hasAcceptance && hasVerifiableCheck,
+    id: "resources_and_resumable",
+    label: "算力预估有依据且长任务支持续跑（>8 小时必填）",
+    passed: resourceGaps.length === 0,
     severity: "blocker",
     detail:
-      hasAcceptance && hasVerifiableCheck
-        ? `已定义 ${spec.acceptance.length} 条验收点，包含可核验检查条件`
-        : "至少提供 1 条验收点，且至少 1 条包含明确的 check 核验条件",
+      resourceGaps.length === 0
+        ? `${g.count}×${g.type}，预计 ${g.estHours}h（上限 ${g.maxHours}h）${g.resumable ? "，可断点续跑" : ""}`
+        : `未满足：${resourceGaps.join("；")}`,
   });
 
-  const deadlineOk = ISO_DATE_RE.test(spec.deadline.trim());
-  const modeOk =
-    spec.mode === "open" ||
-    (spec.mode === "directed" && Boolean(spec.targetUserId?.trim()));
-  checks.push({
-    id: "deadline_and_mode",
-    label: "截止日期与委托范围",
-    passed: deadlineOk && modeOk,
-    severity: "blocker",
-    detail:
-      deadlineOk && modeOk
-        ? spec.mode === "directed"
-          ? `指名委托（目标成员：${spec.targetUserId}），截止 ${spec.deadline}`
-          : `全员可见，截止 ${spec.deadline}`
-        : "截止日期须为 YYYY-MM-DD（或 ISO 时间），指名委托须填写 targetUserId",
-  });
-
+  // Guardrail 3: Zero secret leaks
   checks.push({
     id: "no_secret_leaks",
     label: "无敏感密钥或签名链接泄露",
@@ -763,6 +677,7 @@ export function evaluateReadiness(
             .join("、")}`,
   });
 
+  // Guardrail 4: Zero hardcoded local paths
   checks.push({
     id: "no_hardcoded_local_paths",
     label: "无本机绝对路径硬编码",
@@ -776,6 +691,27 @@ export function evaluateReadiness(
             .join("、")}`,
   });
 
+  // Optional non-blocking warnings
+  if (spec.smokeRef.maxMinutes !== undefined && spec.smokeRef.maxMinutes > 15) {
+    checks.push({
+      id: "smoke_duration_warn",
+      label: "冒烟耗时建议",
+      passed: false,
+      severity: "warning",
+      detail: `冒烟预计 ${spec.smokeRef.maxMinutes} 分钟，建议控制在 10–15 分钟内以便快速排雷`,
+    });
+  }
+  if (spec.deliver.kind === "pr" && !spec.deliver.branch?.trim()) {
+    checks.push({
+      id: "pr_branch_warn",
+      label: "PR 目标分支建议",
+      passed: false,
+      severity: "warning",
+      detail: "交付方式为 pr 时，建议同时写明推荐分支名（deliver.branch）",
+    });
+  }
+
+  // 2 Manual Publisher Pledges
   const pledgeCodeOk = pledges?.codeDebuggedAndSmokePassed === true;
   checks.push({
     id: "pledge_debugged_smoke",

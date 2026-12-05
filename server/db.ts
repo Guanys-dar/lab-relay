@@ -27,6 +27,8 @@ import type {
   WebhookProvider,
 } from "../shared";
 
+export const SCHEMA_VERSION = 2;
+
 export interface UserRow {
   id: string;
   username: string;
@@ -40,6 +42,11 @@ export interface UserRow {
 export interface WebhookRecord {
   config: WebhookConfig;
   secret: string | null;
+}
+
+export interface IdempotencyRecord {
+  statusCode: number;
+  responseJson: string;
 }
 
 export function openDatabase(dbPath: string): DatabaseSync {
@@ -58,138 +65,239 @@ export function openDatabase(dbPath: string): DatabaseSync {
   }
   db.exec("PRAGMA foreign_keys = ON;");
 
-  initSchema(db);
+  migrateDatabase(db);
   return db;
 }
 
-export function initSchema(db: DatabaseSync): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS sequences (
-      name TEXT PRIMARY KEY,
-      value INTEGER NOT NULL
-    );
+export function closeDatabase(db: DatabaseSync): void {
+  try {
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+  } catch {
+    // ignore on :memory: or already-closed DB
+  }
+  try {
+    db.close();
+  } catch {
+    // ignore double close
+  }
+}
 
-    CREATE TABLE IF NOT EXISTS users (
-      id TEXT PRIMARY KEY,
-      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-      display_name TEXT NOT NULL,
-      role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
-      title TEXT,
-      password_hash TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    );
+export function migrateDatabase(db: DatabaseSync): void {
+  const row = db.prepare("PRAGMA user_version").get() as { user_version: number };
+  let version = Number(row?.user_version ?? 0);
 
-    CREATE TABLE IF NOT EXISTS sessions (
-      id TEXT PRIMARY KEY,
-      token_hash TEXT NOT NULL UNIQUE,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      expires_at TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
-    CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+  if (version < 1) {
+    withTransaction(db, () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS sequences (
+          name TEXT PRIMARY KEY,
+          value INTEGER NOT NULL
+        );
 
-    CREATE TABLE IF NOT EXISTS invites (
-      code TEXT PRIMARY KEY,
-      created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
-      note TEXT,
-      expires_at TEXT NOT NULL,
-      used_by TEXT REFERENCES users(id) ON DELETE SET NULL,
-      used_at TEXT,
-      created_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_invites_created_by ON invites(created_by);
+        CREATE TABLE IF NOT EXISTS users (
+          id TEXT PRIMARY KEY,
+          username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          display_name TEXT NOT NULL,
+          role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
+          title TEXT,
+          password_hash TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
 
-    CREATE TABLE IF NOT EXISTS tokens (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      name TEXT NOT NULL,
-      prefix TEXT NOT NULL,
-      token_hash TEXT NOT NULL UNIQUE,
-      last_used_at TEXT,
-      revoked_at TEXT,
-      created_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_tokens_user ON tokens(user_id);
+        CREATE TABLE IF NOT EXISTS sessions (
+          id TEXT PRIMARY KEY,
+          token_hash TEXT NOT NULL UNIQUE,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          expires_at TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+        CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 
-    CREATE TABLE IF NOT EXISTS gpus (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      label TEXT,
-      gpu_model TEXT NOT NULL,
-      gpu_count INTEGER NOT NULL CHECK (gpu_count >= 1),
-      vram_gb REAL NOT NULL CHECK (vram_gb > 0),
-      free_disk_gb REAL NOT NULL CHECK (free_disk_gb >= 0),
-      status TEXT NOT NULL CHECK (status IN ('idle_now', 'idle_nights', 'queued', 'busy')),
-      note TEXT,
-      cached_datasets_json TEXT NOT NULL DEFAULT '[]',
-      visible INTEGER NOT NULL DEFAULT 1 CHECK (visible IN (0, 1)),
-      updated_at TEXT NOT NULL,
-      updated_via TEXT NOT NULL CHECK (updated_via IN ('human', 'agent'))
-    );
-    CREATE INDEX IF NOT EXISTS idx_gpus_user ON gpus(user_id);
-    CREATE INDEX IF NOT EXISTS idx_gpus_status ON gpus(status, visible);
+        CREATE TABLE IF NOT EXISTS invites (
+          code TEXT PRIMARY KEY,
+          created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
+          note TEXT,
+          expires_at TEXT NOT NULL,
+          used_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          used_at TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_invites_created_by ON invites(created_by);
 
-    CREATE TABLE IF NOT EXISTS quests (
-      id TEXT PRIMARY KEY,
-      owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      assignee_id TEXT REFERENCES users(id) ON DELETE SET NULL,
-      assignee_gpu_id TEXT REFERENCES gpus(id) ON DELETE SET NULL,
-      state TEXT NOT NULL CHECK (state IN ('draft', 'open', 'claimed', 'reviewing', 'done', 'cancelled')),
-      phase TEXT CHECK (phase IS NULL OR phase IN ('preparing', 'queued', 'smoking', 'running', 'collecting')),
-      flags_json TEXT NOT NULL DEFAULT '[]',
-      claim_plan TEXT CHECK (claim_plan IS NULL OR claim_plan IN ('immediate', 'queued', 'tonight', 'weekend')),
-      claim_note TEXT,
-      version INTEGER NOT NULL DEFAULT 1,
-      spec_json TEXT NOT NULL,
-      pledges_json TEXT NOT NULL,
-      parent_quest_id TEXT REFERENCES quests(id) ON DELETE SET NULL,
-      reuses_env_from TEXT,
-      latest_precheck_json TEXT,
-      return_info_json TEXT,
-      progress_json TEXT,
-      submission_json TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      published_at TEXT,
-      claimed_at TEXT,
-      completed_at TEXT
-    );
-    CREATE INDEX IF NOT EXISTS idx_quests_state ON quests(state, updated_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_quests_owner ON quests(owner_id);
-    CREATE INDEX IF NOT EXISTS idx_quests_assignee ON quests(assignee_id);
+        CREATE TABLE IF NOT EXISTS tokens (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          prefix TEXT NOT NULL,
+          token_hash TEXT NOT NULL UNIQUE,
+          last_used_at TEXT,
+          revoked_at TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_tokens_user ON tokens(user_id);
 
-    CREATE TABLE IF NOT EXISTS quest_events (
-      id TEXT PRIMARY KEY,
-      quest_id TEXT NOT NULL REFERENCES quests(id) ON DELETE CASCADE,
-      actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      type TEXT NOT NULL,
-      summary TEXT NOT NULL,
-      payload_json TEXT,
-      via TEXT NOT NULL CHECK (via IN ('human', 'agent')),
-      created_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_quest_events_quest ON quest_events(quest_id, created_at ASC);
+        CREATE TABLE IF NOT EXISTS gpus (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          label TEXT,
+          gpu_model TEXT NOT NULL,
+          gpu_count INTEGER NOT NULL CHECK (gpu_count >= 1),
+          vram_gb REAL NOT NULL CHECK (vram_gb > 0),
+          free_disk_gb REAL NOT NULL CHECK (free_disk_gb >= 0),
+          status TEXT NOT NULL CHECK (status IN ('idle_now', 'idle_nights', 'queued', 'busy')),
+          note TEXT,
+          cached_datasets_json TEXT NOT NULL DEFAULT '[]',
+          visible INTEGER NOT NULL DEFAULT 1 CHECK (visible IN (0, 1)),
+          updated_at TEXT NOT NULL,
+          updated_via TEXT NOT NULL CHECK (updated_via IN ('human', 'agent'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_gpus_user ON gpus(user_id);
+        CREATE INDEX IF NOT EXISTS idx_gpus_status ON gpus(status, visible);
 
-    CREATE TABLE IF NOT EXISTS webhooks (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      name TEXT NOT NULL,
-      provider TEXT NOT NULL CHECK (provider IN ('feishu', 'generic')),
-      url TEXT NOT NULL,
-      secret TEXT,
-      events_json TEXT NOT NULL DEFAULT '[]',
-      enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
-      last_triggered_at TEXT,
-      last_status_code INTEGER,
-      last_error TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_webhooks_user ON webhooks(user_id);
-    CREATE INDEX IF NOT EXISTS idx_webhooks_enabled ON webhooks(enabled);
-  `);
+        CREATE TABLE IF NOT EXISTS quests (
+          id TEXT PRIMARY KEY,
+          owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          assignee_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+          assignee_gpu_id TEXT REFERENCES gpus(id) ON DELETE SET NULL,
+          state TEXT NOT NULL CHECK (state IN ('draft', 'open', 'claimed', 'reviewing', 'done', 'cancelled')),
+          phase TEXT CHECK (phase IS NULL OR phase IN ('preparing', 'queued', 'smoking', 'running', 'collecting')),
+          flags_json TEXT NOT NULL DEFAULT '[]',
+          claim_plan TEXT CHECK (claim_plan IS NULL OR claim_plan IN ('immediate', 'queued', 'tonight', 'weekend')),
+          claim_note TEXT,
+          version INTEGER NOT NULL DEFAULT 1,
+          spec_json TEXT NOT NULL,
+          pledges_json TEXT NOT NULL,
+          parent_quest_id TEXT REFERENCES quests(id) ON DELETE SET NULL,
+          reuses_env_from TEXT,
+          latest_precheck_json TEXT,
+          return_info_json TEXT,
+          progress_json TEXT,
+          submission_json TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          published_at TEXT,
+          claimed_at TEXT,
+          completed_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_quests_state ON quests(state, updated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_quests_owner ON quests(owner_id);
+        CREATE INDEX IF NOT EXISTS idx_quests_assignee ON quests(assignee_id);
+
+        CREATE TABLE IF NOT EXISTS quest_events (
+          id TEXT PRIMARY KEY,
+          quest_id TEXT NOT NULL REFERENCES quests(id) ON DELETE CASCADE,
+          actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          type TEXT NOT NULL,
+          summary TEXT NOT NULL,
+          payload_json TEXT,
+          via TEXT NOT NULL CHECK (via IN ('human', 'agent')),
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_quest_events_quest ON quest_events(quest_id, created_at ASC);
+
+        CREATE TABLE IF NOT EXISTS webhooks (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          provider TEXT NOT NULL CHECK (provider IN ('feishu', 'generic')),
+          url TEXT NOT NULL,
+          secret TEXT,
+          events_json TEXT NOT NULL DEFAULT '[]',
+          enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+          last_triggered_at TEXT,
+          last_status_code INTEGER,
+          last_error TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_webhooks_user ON webhooks(user_id);
+        CREATE INDEX IF NOT EXISTS idx_webhooks_enabled ON webhooks(enabled);
+
+        PRAGMA user_version = 1;
+      `);
+    });
+    version = 1;
+  }
+
+  if (version < 2) {
+    withTransaction(db, () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS idempotency_keys (
+          scope_key TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          method TEXT NOT NULL,
+          path TEXT NOT NULL,
+          status_code INTEGER NOT NULL,
+          response_json TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          expires_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_idempotency_expires ON idempotency_keys(expires_at);
+
+        PRAGMA user_version = 2;
+      `);
+    });
+  }
+}
+
+export function pruneExpiredRecords(
+  db: DatabaseSync,
+  nowIso: string = new Date().toISOString(),
+): { sessionsDeleted: number; idempotencyKeysDeleted: number } {
+  const s = db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(nowIso);
+  const i = db.prepare("DELETE FROM idempotency_keys WHERE expires_at <= ?").run(nowIso);
+  return {
+    sessionsDeleted: Number(s.changes),
+    idempotencyKeysDeleted: Number(i.changes),
+  };
+}
+
+export function getIdempotencyRecord(
+  db: DatabaseSync,
+  scopeKey: string,
+  nowIso: string = new Date().toISOString(),
+): IdempotencyRecord | null {
+  const row = db
+    .prepare(
+      `SELECT status_code, response_json FROM idempotency_keys
+       WHERE scope_key = ? AND expires_at > ?`,
+    )
+    .get(scopeKey, nowIso) as { status_code: number; response_json: string } | undefined;
+  if (!row) return null;
+  return { statusCode: Number(row.status_code), responseJson: String(row.response_json) };
+}
+
+export function saveIdempotencyRecord(
+  db: DatabaseSync,
+  params: {
+    scopeKey: string;
+    userId: string;
+    method: string;
+    path: string;
+    statusCode: number;
+    responseJson: string;
+    ttlMs?: number;
+  },
+): void {
+  const nowMs = Date.now();
+  const createdAt = new Date(nowMs).toISOString();
+  const expiresAt = new Date(nowMs + (params.ttlMs ?? 24 * 3600 * 1000)).toISOString();
+  db.prepare(
+    `INSERT OR REPLACE INTO idempotency_keys
+      (scope_key, user_id, method, path, status_code, response_json, created_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    params.scopeKey,
+    params.userId,
+    params.method,
+    params.path,
+    params.statusCode,
+    params.responseJson,
+    createdAt,
+    expiresAt,
+  );
 }
 
 export function withTransaction<T>(db: DatabaseSync, fn: () => T): T {
@@ -202,7 +310,7 @@ export function withTransaction<T>(db: DatabaseSync, fn: () => T): T {
     try {
       db.exec("ROLLBACK");
     } catch {
-      // ignore rollback error when already rolled back
+      // ignore if already rolled back
     }
     throw err;
   }
@@ -398,34 +506,27 @@ export function findUserPrimaryGpu(
   db: DatabaseSync,
   userId: string,
   label?: string,
+  gpuModel?: string,
 ): GpuProfile | null {
+  const mine = listGpusForViewer(db, userId).filter((g) => g.userId === userId);
+  if (mine.length === 0) return null;
   if (label?.trim()) {
-    const byLabel = db
-      .prepare(
-        `SELECT g.*, u.display_name AS owner_name
-         FROM gpus g
-         JOIN users u ON u.id = g.user_id
-         WHERE g.user_id = ? AND g.label = ?
-         ORDER BY g.updated_at DESC
-         LIMIT 1`,
-      )
-      .get(userId, label.trim()) as Record<string, unknown> | undefined;
-    if (byLabel) return mapGpuRow(byLabel);
+    const byLabel = mine.find((g) => g.label === label.trim());
+    if (byLabel) return byLabel;
   }
-  const latest = db
-    .prepare(
-      `SELECT g.*, u.display_name AS owner_name
-       FROM gpus g
-       JOIN users u ON u.id = g.user_id
-       WHERE g.user_id = ?
-       ORDER BY g.updated_at DESC
-       LIMIT 1`,
-    )
-    .get(userId) as Record<string, unknown> | undefined;
-  return latest ? mapGpuRow(latest) : null;
+  if (mine.length === 1) return mine[0];
+  if (gpuModel?.trim()) {
+    const byModel = mine.find(
+      (g) => g.gpuModel.toLowerCase() === gpuModel.trim().toLowerCase(),
+    );
+    if (byModel) return byModel;
+  }
+  return mine[0];
 }
 
 export function mapQuestRow(row: Record<string, unknown>): Quest {
+  const rawFlags = parseJson<string[]>(row.flags_json as string, []);
+  const flags = rawFlags.filter((f): f is QuestFlag => f === "returned");
   return {
     id: String(row.id),
     ownerId: String(row.owner_id),
@@ -435,7 +536,7 @@ export function mapQuestRow(row: Record<string, unknown>): Quest {
     assigneeGpuId: row.assignee_gpu_id ? String(row.assignee_gpu_id) : null,
     state: row.state as QuestState,
     phase: (row.phase as QuestPhase | null) ?? null,
-    flags: parseJson<QuestFlag[]>(row.flags_json as string, []),
+    flags,
     claimPlan: (row.claim_plan as ClaimPlan | null) ?? null,
     claimNote: row.claim_note ? String(row.claim_note) : null,
     version: Number(row.version),
@@ -649,9 +750,7 @@ export function mapWebhookRow(row: Record<string, unknown>): WebhookRecord {
 
 export function listWebhooksForUser(db: DatabaseSync, userId: string): WebhookConfig[] {
   const rows = db
-    .prepare(
-      `SELECT * FROM webhooks WHERE user_id = ? ORDER BY created_at DESC`,
-    )
+    .prepare("SELECT * FROM webhooks WHERE user_id = ? ORDER BY created_at DESC")
     .all(userId) as Record<string, unknown>[];
   return rows.map((r) => mapWebhookRow(r).config);
 }

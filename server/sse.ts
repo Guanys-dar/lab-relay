@@ -16,11 +16,19 @@ interface SseClient {
   res: http.ServerResponse;
 }
 
+export interface SseHubOptions {
+  pingIntervalMs?: number;
+  maxConnectionsPerUser?: number;
+}
+
 export class SseHub {
   private readonly clients = new Map<string, SseClient>();
   private readonly pingTimer: ReturnType<typeof setInterval>;
+  private readonly maxPerUser: number;
 
-  constructor(pingIntervalMs: number = 25_000) {
+  constructor(options: SseHubOptions = {}) {
+    const pingIntervalMs = options.pingIntervalMs ?? 25_000;
+    this.maxPerUser = Math.max(1, options.maxConnectionsPerUser ?? 8);
     this.pingTimer = setInterval(() => {
       if (this.clients.size === 0) return;
       const event: SseEvent = {
@@ -39,6 +47,16 @@ export class SseHub {
     res: http.ServerResponse,
     viewer: { userId: string; role: UserRole },
   ): void {
+    // Enforce per-user connection cap by gracefully closing oldest stream(s)
+    const userClients: SseClient[] = [];
+    for (const c of this.clients.values()) {
+      if (c.userId === viewer.userId) userClients.push(c);
+    }
+    while (userClients.length >= this.maxPerUser) {
+      const oldest = userClients.shift()!;
+      this.removeAndEnd(oldest);
+    }
+
     const id = crypto.randomUUID();
     res.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
@@ -109,20 +127,32 @@ export class SseHub {
     }
   }
 
-  clientCount(): number {
-    return this.clients.size;
+  clientCount(userId?: string): number {
+    if (!userId) return this.clients.size;
+    let count = 0;
+    for (const c of this.clients.values()) {
+      if (c.userId === userId) count++;
+    }
+    return count;
   }
 
   close(): void {
     clearInterval(this.pingTimer);
-    for (const client of this.clients.values()) {
-      try {
-        client.res.end();
-      } catch {
-        // ignore close error
-      }
+    for (const client of [...this.clients.values()]) {
+      this.removeAndEnd(client);
     }
     this.clients.clear();
+  }
+
+  private removeAndEnd(client: SseClient): void {
+    this.clients.delete(client.id);
+    try {
+      if (!client.res.writableEnded && !client.res.destroyed) {
+        client.res.end();
+      }
+    } catch {
+      // ignore close error
+    }
   }
 
   private writeEvent(client: SseClient, event: SseEvent): void {

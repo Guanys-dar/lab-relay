@@ -3,16 +3,20 @@ import {
   Bell,
   Check,
   Copy,
+  ExternalLink,
   KeyRound,
   Plus,
   Send,
   ShieldAlert,
+  Sparkles,
   Trash2,
 } from "lucide-react";
-import type {
-  WebhookConfig,
-  WebhookEventType,
-  WebhookProvider,
+import {
+  API_PATHS,
+  type McpToolName,
+  type WebhookConfig,
+  type WebhookEventType,
+  type WebhookProvider,
 } from "../../shared";
 import { api, formatApiError } from "../api";
 import { useApp } from "../context/AppContext";
@@ -31,6 +35,44 @@ const ALL_WEBHOOK_EVENTS: WebhookEventType[] = [
   "gpu_idle",
 ];
 
+const MCP_TOOLS_REFERENCE: Array<{
+  name: McpToolName;
+  args: string;
+  desc: string;
+  role: string;
+}> = [
+  {
+    name: "relay_status",
+    args: "(quest_id?, state?, match?, q?)",
+    desc: "查看身份、待办轮次、单条委托详情（自动脱敏）或按你机器配置匹配待接委托。",
+    role: "双方通用",
+  },
+  {
+    name: "relay_gpu",
+    args: "(status?, gpu_model?, gpu_count?, vram_gb?, free_disk_gb?, cached_datasets?)",
+    desc: "同步本机实时忙闲状态、空余磁盘与本地公共数据集缓存清单（不含主机名/IP）。",
+    role: "冒险者",
+  },
+  {
+    name: "relay_draft",
+    args: "(yaml?, quest_id?, from_quest?, title?, commit?, reuses_env?)",
+    desc: "从 relay.yaml 创建/更新草稿（自动扫描密钥与本机路径），或基于旧单派生追加实验。",
+    role: "委托人",
+  },
+  {
+    name: "relay_report",
+    args: "(quest_id, kind: 'precheck'|'progress'|'return'|'submit', ...)",
+    desc: "上报只读预检、阶段进度、遇错零调试止损退回，或上传交付草稿（待人类点提交）。",
+    role: "冒险者",
+  },
+  {
+    name: "relay_comment",
+    args: "(quest_id, body)",
+    desc: "在委托流转时间线上留下一条简明协同说明。",
+    role: "双方通用",
+  },
+];
+
 export function AgentPage() {
   const { user, tokens, refreshTokens, pushToast } = useApp();
 
@@ -40,8 +82,8 @@ export function AgentPage() {
   const [freshRawToken, setFreshRawToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
 
-  // Snippet tab
-  const [snippetTab, setSnippetTab] = useState<"cli" | "mcp" | "skill">("mcp");
+  // Onboarding tab
+  const [setupTab, setSetupTab] = useState<"claude" | "generic" | "skill">("claude");
 
   // Webhooks state
   const [webhooks, setWebhooks] = useState<WebhookConfig[]>([]);
@@ -84,19 +126,27 @@ export function AgentPage() {
 
   if (!user) return null;
 
-  const originUrl = typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8787";
+  const originUrl =
+    typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8787";
+  const mcpUrl = `${originUrl}${API_PATHS.mcp}`;
+  const skillUrl = `${originUrl}${API_PATHS.skill}`;
+  const datasetsUrl = `${originUrl}${API_PATHS.datasetsExample}`;
   const tokenPlaceholder = freshRawToken || "<YOUR_RELAY_TOKEN>";
 
-  const mcpSnippet = JSON.stringify(
+  const claudeSnippet = `# 1. 15 秒接入远程 Streamable HTTP MCP（零 clone、零 npm install）
+claude mcp add --transport http lab-relay ${mcpUrl} --header "Authorization: Bearer ${tokenPlaceholder}"
+
+# 2. 一行安装 36 行协作规则 Skill
+mkdir -p ~/.claude/skills/lab-relay && curl -fsSL ${skillUrl} -o ~/.claude/skills/lab-relay/SKILL.md`;
+
+  const genericMcpJson = JSON.stringify(
     {
       mcpServers: {
         "lab-relay": {
-          command: "npm",
-          args: ["run", "--silent", "mcp"],
-          cwd: "/path/to/lab-relay",
-          env: {
-            RELAY_URL: originUrl,
-            RELAY_TOKEN: tokenPlaceholder,
+          type: "http",
+          url: mcpUrl,
+          headers: {
+            Authorization: `Bearer ${tokenPlaceholder}`,
           },
         },
       },
@@ -105,24 +155,13 @@ export function AgentPage() {
     2,
   );
 
-  const cliSnippet = `# 1. 登录并保存本地配置（~/.config/lab-relay/config.json）
-npm run cli -- login --url ${originUrl} --token ${tokenPlaceholder}
-
-# 2. 委托人（校内）：生成 relay.yaml、跑本地冒烟并推送草稿
-npm run cli -- init
-npm run cli -- draft --run-smoke
-
-# 3. 冒险者（公司集群）：同步空闲显卡与本地数据集缓存、预检并守护运行
-npm run cli -- gpu sync --status idle_now --datasets-file ~/.config/lab-relay/datasets.yaml
-npm run cli -- list --match
-npm run cli -- check LR-0001
-npm run cli -- run LR-0001`;
-
-  const skillSnippet = `# 在 Claude Code / Codex / Antigravity 中直接加载项目内置 Skill
-仓库路径：agent/SKILL.md
-
-建议在项目或全局指令中告诉你的 Coding Agent：
-"协助我使用 Lab Relay 协作跑实验时，先阅读 agent/SKILL.md，并通过 lab-relay MCP 工具执行起草、GPU 同步、只读自查、守护运行与报错退回；所有人类承诺动作（发布/接取/提交/验收）只给出网页链接让我点击确认。"`;
+  const datasetsYamlSnippet = `# 冒险者可选配置：保存至 ~/.config/lab-relay/datasets.yaml
+# Agent 同步空闲算力与跑实验时自动映射到已有共享目录，避免重复下载 TB 级数据
+datasets:
+  imagenet-1k: /mnt/shared-data/vision/imagenet-1k
+  nuscenes-v1.0: /mnt/shared-data/autonomous-driving/nuscenes-v1.0
+  meta-llama/Llama-3-8B: /mnt/shared-models/hf/Llama-3-8B
+  whisper-large-v3: /mnt/shared-models/audio/whisper-large-v3`;
 
   const handleCreateToken = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,7 +172,7 @@ npm run cli -- run LR-0001`;
       setFreshRawToken(res.rawToken);
       setTokenName("");
       await refreshTokens();
-      pushToast("success", "个人访问令牌已生成", "请立即复制保存，页面关闭后将不再展示明文");
+      pushToast("success", "个人访问令牌已生成", "已自动注入下方 15 秒接入命令，请立即复制保存");
     } catch (err) {
       pushToast("error", formatApiError(err).message);
     } finally {
@@ -142,7 +181,7 @@ npm run cli -- run LR-0001`;
   };
 
   const handleRevokeToken = async (id: string, name: string) => {
-    if (!window.confirm(`确定吊销令牌「${name}」吗？使用该令牌的 CLI / MCP 将立即失效。`)) {
+    if (!window.confirm(`确定吊销令牌「${name}」吗？使用该令牌的远程 MCP 连接将立即失效。`)) {
       return;
     }
     try {
@@ -258,7 +297,10 @@ npm run cli -- run LR-0001`;
       } else {
         setTestResults((prev) => ({
           ...prev,
-          [wh.id]: { ok: false, text: res.error || `发送失败（HTTP ${res.statusCode ?? "无响应"}）` },
+          [wh.id]: {
+            ok: false,
+            text: res.error || `发送失败（HTTP ${res.statusCode ?? "无响应"}）`,
+          },
         }));
         pushToast("error", `测试通知失败：${res.error || "目标未返回 2xx"}`);
       }
@@ -284,14 +326,17 @@ npm run cli -- run LR-0001`;
         <div className="plaque-title-group">
           <h1 className="plaque-title">随行 Agent 接入与通知</h1>
           <span className="plaque-sub">
-            为你的 Claude Code / Cursor / Codex / Antigravity 签发个人通行令牌，接入 CLI、MCP 与飞书异步通知
+            15 秒直连远程 HTTP MCP（零 clone、零本地安装）· 5 工具极简协同 · 飞书异步通知
           </span>
         </div>
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
         {/* Card 1: Personal Access Tokens */}
-        <section className="parchment-sheet" style={{ padding: "20px 22px", borderTop: "3.5px solid var(--brass)" }}>
+        <section
+          className="parchment-sheet"
+          style={{ padding: "20px 22px", borderTop: "3.5px solid var(--brass)" }}
+        >
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
             <KeyRound size={17} color="var(--brass-dark)" />
             <h2 className="font-serif" style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
@@ -299,7 +344,7 @@ npm run cli -- run LR-0001`;
             </h2>
           </div>
           <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--ink-secondary)" }}>
-            令牌仅用于 Agent 跑腿（起草、同步算力、自查、汇报进度、报错退回与交付草稿），服务端强制禁止令牌代点任何人类承诺按钮。
+            签发个人令牌后会自动填入下方接入命令。令牌仅用于 Agent 跑腿（状态查询、同步显卡、推草稿、预检/进度/报错退回与交付草稿），服务端强制拦截令牌代点人类承诺按钮。
           </p>
 
           <form
@@ -320,7 +365,6 @@ npm run cli -- run LR-0001`;
             </button>
           </form>
 
-          {/* One-time Raw Token Highlight */}
           {freshRawToken && (
             <div
               style={{
@@ -343,7 +387,7 @@ npm run cli -- run LR-0001`;
                 }}
               >
                 <ShieldAlert size={14} />
-                <span>令牌仅此次完整展示，关闭或刷新页面后将无法再次查看：</span>
+                <span>令牌仅此次完整展示（已自动注入下方接入片段），关闭页面后无法再次查看：</span>
               </div>
               <div
                 style={{
@@ -378,7 +422,7 @@ npm run cli -- run LR-0001`;
           )}
 
           {activeTokens.length === 0 ? (
-            <div style={{ fontSize: 13, color: "var(--ink-muted)", padding: "8px 0" }}>
+            <div style={{ fontSize: 13, color: "var(--ink-muted)", padding: "6px 0" }}>
               当前暂无活跃的个人令牌。
             </div>
           ) : (
@@ -393,7 +437,7 @@ npm run cli -- run LR-0001`;
                     flexWrap: "wrap",
                     gap: 10,
                     padding: "10px 12px",
-                    background: "var(--bg-parchment-tint)",
+                    background: "rgba(245, 236, 216, 0.72)",
                     border: "1px solid var(--border-subtle)",
                     borderRadius: 3,
                   }}
@@ -422,114 +466,173 @@ npm run cli -- run LR-0001`;
           )}
         </section>
 
-        {/* Card 2: CLI / MCP / Skill Snippets */}
+        {/* Card 2: 15-Second Zero-Clone Remote HTTP MCP Onboarding */}
         <section className="parchment-sheet" style={{ padding: "20px 22px" }}>
-          <h2 className="font-serif" style={{ margin: "0 0 12px", fontSize: 17, fontWeight: 700 }}>
-            CLI / MCP / Skill 接入配置
-          </h2>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 8,
+              marginBottom: 10,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+              <Sparkles size={16} color="var(--brass-dark)" />
+              <h2 className="font-serif" style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
+                15 秒远程 MCP 接入（零 clone · 零安装）
+              </h2>
+            </div>
+            <span className="pill pill-pine font-mono">{mcpUrl}</span>
+          </div>
 
           <div className="scroll-tabs" style={{ marginBottom: 14 }}>
             <button
               type="button"
-              className={`scroll-tab ${snippetTab === "mcp" ? "active" : ""}`}
-              onClick={() => setSnippetTab("mcp")}
+              className={`scroll-tab ${setupTab === "claude" ? "active" : ""}`}
+              onClick={() => setSetupTab("claude")}
             >
-              MCP 配置（Claude / Cursor / Antigravity）
+              Claude Code 一键接入
             </button>
             <button
               type="button"
-              className={`scroll-tab ${snippetTab === "cli" ? "active" : ""}`}
-              onClick={() => setSnippetTab("cli")}
+              className={`scroll-tab ${setupTab === "generic" ? "active" : ""}`}
+              onClick={() => setSetupTab("generic")}
             >
-              CLI 命令行
+              通用远程 MCP JSON（Cursor / Antigravity / Codex）
             </button>
             <button
               type="button"
-              className={`scroll-tab ${snippetTab === "skill" ? "active" : ""}`}
-              onClick={() => setSnippetTab("skill")}
+              className={`scroll-tab ${setupTab === "skill" ? "active" : ""}`}
+              onClick={() => setSetupTab("skill")}
             >
-              Agent Skill 引导
+              协作规则与数据集映射
             </button>
           </div>
 
-          {snippetTab === "mcp" && (
+          {setupTab === "claude" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ fontSize: 13, color: "var(--ink-secondary)" }}>
-                将下方 JSON 加入客户端 MCP 配置即可零依赖启用 13 个标准工具（也可将命令替换为{" "}
-                <code className="font-mono">npx tsx agent/mcp.ts</code>）：
+                无需拉取仓库或安装任何本地包，复制以下两条命令即可完成远程 HTTP MCP 绑定与协作 Skill 安装：
               </div>
-              <CodeBlock title="mcp.json" code={mcpSnippet} />
+              <CodeBlock title="Claude Code 一键配置" code={claudeSnippet} wrap />
             </div>
           )}
 
-          {snippetTab === "cli" && (
-            <CodeBlock title="lab-relay CLI 常用命令" code={cliSnippet} wrap />
+          {setupTab === "generic" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ fontSize: 13, color: "var(--ink-secondary)" }}>
+                <strong>零 clone、零安装</strong>——直接将以下远程 HTTP MCP 片段粘贴进 Cursor、Antigravity 或 Codex 的 MCP 配置文件即可生效：
+              </div>
+              <CodeBlock title="mcp.json（Remote Streamable HTTP）" code={genericMcpJson} />
+            </div>
           )}
 
-          {snippetTab === "skill" && (
-            <CodeBlock title="agent/SKILL.md 使用说明" code={skillSnippet} wrap />
+          {setupTab === "skill" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: 10,
+                  padding: "11px 13px",
+                  background: "rgba(245, 236, 216, 0.72)",
+                  border: "1px solid var(--border-default)",
+                  borderRadius: 3,
+                }}
+              >
+                <div style={{ fontSize: 13 }}>
+                  <strong>36 行精简协作规则（SKILL.md）</strong>
+                  <div className="font-mono" style={{ fontSize: 12, color: "var(--ink-muted)", marginTop: 2 }}>
+                    {skillUrl}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <a
+                    href={API_PATHS.skill}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-secondary btn-xs"
+                    style={{ textDecoration: "none" }}
+                  >
+                    <span>打开 SKILL.md</span>
+                    <ExternalLink size={12} />
+                  </a>
+                  <a
+                    href={API_PATHS.datasetsExample}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-secondary btn-xs"
+                    style={{ textDecoration: "none" }}
+                  >
+                    <span>示例 datasets.yaml</span>
+                    <ExternalLink size={12} />
+                  </a>
+                </div>
+              </div>
+
+              <div style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>
+                下载模板命令：<code className="font-mono">curl -fsSL {datasetsUrl} -o ~/.config/lab-relay/datasets.yaml</code>
+              </div>
+              <CodeBlock title="~/.config/lab-relay/datasets.yaml（冒险者可选）" code={datasetsYamlSnippet} wrap />
+            </div>
           )}
         </section>
 
-        {/* Card 3: Human vs Agent Quick Reference */}
+        {/* Card 3: 5-Tool Minimal MCP Quick Reference (ServerPilot clarity) */}
         <section className="parchment-sheet" style={{ padding: "20px 22px" }}>
-          <h2 className="font-serif" style={{ margin: "0 0 12px", fontSize: 17, fontWeight: 700 }}>
-            人机分工速查
+          <h2 className="font-serif" style={{ margin: "0 0 6px", fontSize: 17, fontWeight: 700 }}>
+            5 个极简 MCP 工具速查
           </h2>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-              gap: 14,
-            }}
-          >
-            <div
-              style={{
-                padding: 14,
-                background: "var(--bg-parchment-tint)",
-                border: "1px solid var(--border-subtle)",
-                borderRadius: 3,
-              }}
-            >
-              <div className="font-serif" style={{ fontSize: 15, fontWeight: 700, marginBottom: 6 }}>
-                委托人（校内侧）
-              </div>
-              <div style={{ fontSize: 13, color: "var(--ink-secondary)", lineHeight: 1.65 }}>
-                <div>
-                  <strong>Agent 跑腿：</strong>扫描仓库生成 <code className="font-mono">relay.yaml</code>、
-                  本地冒烟预检、密钥/绝对路径拦截、拉取退回日志协助定位。
-                </div>
-                <div style={{ marginTop: 6 }}>
-                  <strong>人类拍板：</strong>网页点「发布」「已修复」「确认验收 / 要求补充」「撤下」。
-                </div>
-              </div>
-            </div>
+          <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--ink-secondary)" }}>
+            Shell、Git 与本地文件操作由 Coding Agent 原生执行；跨人协作与控制面全部收敛在这 5 个工具内，人类承诺动作（发布/接取/修复/提交/验收/释放）始终保留在网页点击。
+          </p>
 
-            <div
-              style={{
-                padding: 14,
-                background: "var(--bg-parchment-tint)",
-                border: "1px solid var(--border-subtle)",
-                borderRadius: 3,
-              }}
-            >
-              <div className="font-serif" style={{ fontSize: 15, fontWeight: 700, marginBottom: 6 }}>
-                冒险者（公司集群侧）
-              </div>
-              <div style={{ fontSize: 13, color: "var(--ink-secondary)", lineHeight: 1.65 }}>
-                <div>
-                  <strong>Agent 跑腿：</strong>同步空闲显卡与本地数据集路径映射、只读自查、按顺序执行冒烟→运行、遇错自动带日志退回、生成交付草稿。
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {MCP_TOOLS_REFERENCE.map((tool, idx) => (
+              <div
+                key={tool.name}
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: 10,
+                  padding: "10px 12px",
+                  background: "rgba(245, 236, 216, 0.68)",
+                  border: "1px solid var(--border-subtle)",
+                  borderRadius: 3,
+                }}
+              >
+                <span className="acceptance-num">
+                  <span>{idx + 1}</span>
+                </span>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+                    <code className="font-mono" style={{ fontSize: 13, fontWeight: 700, color: "var(--crimson)" }}>
+                      {tool.name}
+                    </code>
+                    <code className="font-mono" style={{ fontSize: 11.5, color: "var(--ink-muted)", overflowWrap: "anywhere" }}>
+                      {tool.args}
+                    </code>
+                    <span className="pill pill-brass">{tool.role}</span>
+                  </div>
+                  <div style={{ fontSize: 13, color: "var(--ink-secondary)", marginTop: 4, lineHeight: 1.5 }}>
+                    {tool.desc}
+                  </div>
                 </div>
-                <div style={{ marginTop: 6 }}>
-                  <strong>人类拍板：</strong>网页点「确认接取」「正式提交结果」「释放回板」。
-                </div>
               </div>
-            </div>
+            ))}
           </div>
         </section>
 
         {/* Card 4: Webhook Manager */}
-        <section id="webhooks" className="parchment-sheet" style={{ padding: "20px 22px", borderTop: "3.5px solid var(--crimson)" }}>
+        <section
+          id="webhooks"
+          className="parchment-sheet"
+          style={{ padding: "20px 22px", borderTop: "3.5px solid var(--crimson)" }}
+        >
           <div
             style={{
               display: "flex",
@@ -563,15 +666,14 @@ npm run cli -- run LR-0001`;
             </button>
           </div>
           <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--ink-secondary)" }}>
-            支持飞书自定义机器人（含可选签名密钥）及通用 JSON Webhook，覆盖发布、报错退回、结果提交与显卡空闲 4 类节点。
+            支持飞书自定义机器人（含可选签名密钥）及通用 JSON Webhook，失败自动指数退避重试；出于 SSRF 安全防护，默认拦截 <code className="font-mono">localhost</code> 与内网私网地址。
           </p>
 
-          {/* Add / Edit Webhook Form */}
           {showHookForm && (
             <form
               onSubmit={handleSaveHook}
               style={{
-                background: "var(--bg-parchment-tint)",
+                background: "rgba(245, 236, 216, 0.72)",
                 border: "1px solid var(--brass-border)",
                 borderRadius: "var(--radius-sm)",
                 padding: 16,
@@ -617,7 +719,7 @@ npm run cli -- run LR-0001`;
 
               <div>
                 <label className="field-label" htmlFor="wh-url">
-                  Webhook URL
+                  Webhook URL（须为公网 HTTP/HTTPS 地址）
                 </label>
                 <input
                   id="wh-url"
@@ -689,7 +791,15 @@ npm run cli -- run LR-0001`;
                 </div>
               </div>
 
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: 10,
+                }}
+              >
                 <label style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 13, cursor: "pointer" }}>
                   <input
                     type="checkbox"
@@ -718,7 +828,6 @@ npm run cli -- run LR-0001`;
             </form>
           )}
 
-          {/* Existing Webhooks List */}
           {loadingHooks ? (
             <div style={{ padding: "14px 0", color: "var(--ink-muted)", fontSize: 13 }}>
               正在读取通知配置…
@@ -745,7 +854,7 @@ npm run cli -- run LR-0001`;
                     key={wh.id}
                     style={{
                       padding: "13px 14px",
-                      background: "var(--bg-parchment-tint)",
+                      background: "rgba(245, 236, 216, 0.72)",
                       border: "1px solid var(--border-subtle)",
                       borderRadius: 3,
                     }}

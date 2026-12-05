@@ -20,11 +20,11 @@ import {
   type FixQuestRequest,
   type GpuResponse,
   type GpusListResponse,
+  type HealthResponse,
   type InvitesListResponse,
   type ListQuestsQuery,
   type LoginRequest,
   type PatchGpuRequest,
-  type PauseQuestRequest,
   type PrecheckQuestRequest,
   type PrecheckQuestResponse,
   type ProgressQuestRequest,
@@ -34,7 +34,6 @@ import {
   type QuestsListResponse,
   type RegisterRequest,
   type ReleaseQuestRequest,
-  type ResumeQuestRequest,
   type ReturnQuestRequest,
   type ReviewQuestRequest,
   type SseEvent,
@@ -165,6 +164,9 @@ async function request<T>(
 }
 
 export const api = {
+  // --- System ---
+  getHealth: () => request<HealthResponse>(API_PATHS.health),
+
   // --- Auth & Directory ---
   getMe: () => request<AuthMeResponse>(API_PATHS.authMe),
   bootstrap: (body: BootstrapRequest) =>
@@ -232,10 +234,6 @@ export const api = {
     request<QuestMutationResponse>(API_PATHS.questReturn(id), { method: "POST", body }),
   fixQuest: (id: string, body: FixQuestRequest) =>
     request<QuestMutationResponse>(API_PATHS.questFix(id), { method: "POST", body }),
-  pauseQuest: (id: string, body: PauseQuestRequest) =>
-    request<QuestMutationResponse>(API_PATHS.questPause(id), { method: "POST", body }),
-  resumeQuest: (id: string, body: ResumeQuestRequest) =>
-    request<QuestMutationResponse>(API_PATHS.questResume(id), { method: "POST", body }),
   draftSubmission: (id: string, body: DraftSubmissionRequest) =>
     request<QuestMutationResponse>(API_PATHS.questDraftSubmission(id), {
       method: "POST",

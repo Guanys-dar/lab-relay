@@ -1,8 +1,9 @@
 import {
+  CLAIM_PLAN_LABELS,
   getQuestGpuHours,
   matchQuestToGpu,
   normalizeDatasetId,
-  type ClaimPlan,
+  QUEST_PHASE_LABELS,
   type DeliverKind,
   type GpuAvailabilityStatus,
   type GpuMatchResult,
@@ -14,6 +15,8 @@ import {
   type ReturnCategory,
   type WebhookEventType,
 } from "../../shared";
+
+export { CLAIM_PLAN_LABELS, QUEST_PHASE_LABELS };
 
 export function formatRelativeTime(iso: string | null | undefined): string {
   if (!iso) return "—";
@@ -124,13 +127,7 @@ export const GPU_STATUS_META: Record<
   busy: { label: "暂忙", short: "暂忙", icon: "○", tone: "muted" },
 };
 
-export const PHASE_LABELS: Record<QuestPhase, string> = {
-  preparing: "准备环境",
-  queued: "排入队列",
-  smoking: "冒烟验证",
-  running: "正式运行",
-  collecting: "整理交付",
-};
+export const PHASE_LABELS: Record<QuestPhase, string> = QUEST_PHASE_LABELS;
 
 export const PHASE_SEAL_LABELS: Record<QuestPhase, string> = {
   preparing: "准备",
@@ -147,13 +144,6 @@ export const STATE_LABELS: Record<QuestState, string> = {
   reviewing: "待验收",
   done: "已结案",
   cancelled: "已撤下",
-};
-
-export const CLAIM_PLAN_LABELS: Record<ClaimPlan, { label: string; sub: string }> = {
-  immediate: { label: "立刻开跑", sub: "显卡此刻空着，马上拉环境" },
-  queued: { label: "排入队列", sub: "已交集群排队，轮到自动跑" },
-  tonight: { label: "预计今晚", sub: "今晚下班或夜间集群空闲时启动" },
-  weekend: { label: "周末空闲", sub: "周末集中空闲卡时跑完" },
 };
 
 export const RETURN_CATEGORY_LABELS: Record<ReturnCategory, string> = {
@@ -182,8 +172,6 @@ export const EVENT_TYPE_LABELS: Record<QuestEventType, string> = {
   progress: "进度汇报",
   returned: "报错退回",
   fixed: "修复通知",
-  paused: "暂停执行",
-  resumed: "恢复运行",
   submission_drafted: "交付草稿",
   submitted: "提交结果",
   changes_requested: "要求补充",
@@ -228,9 +216,6 @@ export function getTurnInfo(quest: Quest, userId: string | null | undefined): Tu
 
   if (quest.state === "claimed" && quest.flags.includes("returned") && isOwner) {
     return { isTurn: true, reason: "运行报错已退回，请查看日志并修复", priority: 1 };
-  }
-  if (quest.state === "claimed" && quest.flags.includes("paused") && isOwner) {
-    return { isTurn: true, reason: "委托已暂停，待你决定继续或撤下", priority: 2 };
   }
   if (quest.state === "reviewing" && isOwner) {
     return { isTurn: true, reason: "结果已提交，请对照验收清单结案", priority: 2 };

@@ -1,5 +1,5 @@
 import { createAppServer } from "./app";
-import { openDatabase } from "./db";
+import { closeDatabase, openDatabase } from "./db";
 import { seedDemoData } from "./seed";
 
 const port = Number(process.env.PORT ?? "8787");
@@ -11,7 +11,7 @@ const shouldSeedDemo = process.env.RELAY_SEED_DEMO === "1";
 const db = openDatabase(dbPath);
 
 if (shouldSeedDemo) {
-  const result = seedDemoData(db);
+  const result = await seedDemoData(db);
   if (result.seeded) {
     console.log(
       `[lab-relay] RELAY_SEED_DEMO=1: 已填充 ${result.users} 位成员、${result.gpus} 台 GPU 档案与 ${result.quests} 条委托（演示密码 demo1234）`,
@@ -20,18 +20,17 @@ if (shouldSeedDemo) {
 }
 
 const app = createAppServer({ db, publicUrl });
-
 const bound = await app.listen(port, host);
-console.log(`[lab-relay] 控制面服务已启动：${bound.url}（DB: ${dbPath}）`);
+console.log(`[lab-relay] 控制面服务已启动：${bound.url}（DB: ${dbPath}，MCP: ${bound.url}/mcp）`);
 
 let shuttingDown = false;
 const shutdown = async (signal: string) => {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log(`[lab-relay] 收到 ${signal}，正在关闭服务...`);
+  console.log(`[lab-relay] 收到 ${signal}，正在安全停止服务并执行 SQLite checkpoint...`);
   try {
     await app.close();
-    db.close();
+    closeDatabase(db);
   } finally {
     process.exit(0);
   }

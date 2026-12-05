@@ -1,6 +1,6 @@
 {
   "name": "lab-relay",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -16,12 +16,11 @@
     "dev": "sh -c 'trap \"kill 0\" INT TERM EXIT; npm run dev:server & npm run dev:web & wait'",
     "dev:server": "tsx watch server/index.ts",
     "dev:web": "vite --host 127.0.0.1",
+    "start": "tsx server/index.ts",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
-    "cli": "tsx agent/cli.ts",
-    "mcp": "tsx agent/mcp.ts"
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "lucide-react": "^1.31.0",

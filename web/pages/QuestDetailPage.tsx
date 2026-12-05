@@ -7,8 +7,6 @@ import {
   Copy,
   Download,
   ExternalLink,
-  HardDrive,
-  Layers,
   Lock,
   MessageSquare,
   Send,

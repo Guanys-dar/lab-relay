@@ -7,10 +7,8 @@ import {
   Copy,
   Download,
   FileCode2,
-  Layers,
   Plus,
   Send,
-  Sparkles,
   Trash2,
   XCircle,
 } from "lucide-react";
@@ -19,12 +17,7 @@ import {
   parseRelayYaml,
   scanForSecretsAndPaths,
   serializeRelayYaml,
-  type DeliverKind,
-  type Dependency,
-  type DependencyKind,
   type Quest,
-  type QuestMode,
-  type RelayManifest,
 } from "../../shared";
 import { api, formatApiError } from "../api";
 import { useApp } from "../context/AppContext";
@@ -35,28 +28,27 @@ import {
   formatRelativeTime,
 } from "../lib/format";
 import { navigate, questPath } from "../lib/router";
-import { createEmptyManifest, createSampleManifest, createSampleYaml } from "../lib/templates";
+import { createSampleYaml } from "../lib/templates";
+
+const AGENT_DRAFT_PROMPT =
+  "帮我检查代码并跑完小样本冒烟，生成不含密钥与本机路径的 relay.yaml，然后调用 relay_draft 推送草稿并把网页链接发我。";
 
 export function PublishPage({ query }: { query: URLSearchParams }) {
-  const { user, users, quests, refreshQuests, pushToast } = useApp();
+  const { user, quests, refreshQuests, pushToast } = useApp();
 
   const editId = query.get("edit");
   const fromId = query.get("from");
 
-  const [topTab, setTopTab] = useState<"drafts" | "manual">(
-    editId || fromId ? "manual" : "drafts",
+  const [topTab, setTopTab] = useState<"drafts" | "yaml">(
+    editId || fromId ? "yaml" : "drafts",
   );
-  const [editorMode, setEditorMode] = useState<"yaml" | "form">("yaml");
-
   const [editingQuest, setEditingQuest] = useState<Quest | null>(null);
   const [yamlText, setYamlText] = useState<string>(() => createSampleYaml());
-  const [manifest, setManifest] = useState<RelayManifest>(() => createSampleManifest());
 
   const [pledgeSmoke, setPledgeSmoke] = useState(false);
   const [pledgeDeps, setPledgeDeps] = useState(false);
-
   const [saving, setSaving] = useState(false);
-  const [copiedCmd, setCopiedCmd] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   // Load quest when `?edit=<id>` or `?from=<id>` is present
   useEffect(() => {
@@ -79,9 +71,8 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
           setEditingQuest(null);
           cleanManifest.title = `${cleanManifest.title}（副本）`;
         }
-        setManifest(cleanManifest);
         setYamlText(serializeRelayYaml(cleanManifest));
-        setTopTab("manual");
+        setTopTab("yaml");
       } catch (err) {
         if (!cancelled) {
           pushToast("error", formatApiError(err).message);
@@ -103,97 +94,68 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
     [quests, user],
   );
 
-  // Live YAML parsing & readiness evaluation
+  // Live YAML parse + 4-guardrail & 2-pledge readiness + raw comment leak scan
   const parsedState = useMemo(() => {
-    if (editorMode === "yaml") {
-      const parsed = parseRelayYaml(yamlText);
-      const rawFindings = scanForSecretsAndPaths(yamlText);
-      if (!parsed.ok) {
-        return {
-          valid: false as const,
-          errors: parsed.errors,
-          manifest: null,
-          readiness: null,
-          rawFindings,
-        };
-      }
-      const baseReadiness = evaluateReadiness(parsed.manifest, {
-        codeDebuggedAndSmokePassed: pledgeSmoke,
-        dependenciesAccessible: pledgeDeps,
-      });
-
-      // Also enforce raw YAML findings (e.g., secrets or local paths written inside YAML # comments)
-      const rawSecrets = rawFindings.filter((f) => f.kind === "secret");
-      const rawPaths = rawFindings.filter((f) => f.kind === "local_path");
-      const mergedChecks = baseReadiness.checks.map((chk) => {
-        if (chk.id === "no_secret_leaks" && rawSecrets.length > 0 && chk.passed) {
-          return {
-            ...chk,
-            passed: false,
-            detail: `在 YAML 原文（含注释）检测到 ${rawSecrets.length} 处疑似密钥泄露：${rawSecrets
-              .map((f) => `${f.rule}(${f.match})`)
-              .join("、")}`,
-          };
-        }
-        if (chk.id === "no_hardcoded_local_paths" && rawPaths.length > 0 && chk.passed) {
-          return {
-            ...chk,
-            passed: false,
-            detail: `在 YAML 原文（含注释）检测到 ${rawPaths.length} 处本机路径：${rawPaths
-              .map((f) => f.match)
-              .join("、")}`,
-          };
-        }
-        return chk;
-      });
-      const mergedBlockers = mergedChecks.filter((c) => c.severity === "blocker" && !c.passed);
-      const mergedWarnings = mergedChecks.filter((c) => c.severity === "warning" && !c.passed);
-      const readiness = {
-        ready: mergedBlockers.length === 0,
-        checks: mergedChecks,
-        blockers: mergedBlockers,
-        warnings: mergedWarnings,
-        findings: rawFindings.length > 0 ? rawFindings : baseReadiness.findings,
-      };
-
+    const parsed = parseRelayYaml(yamlText);
+    const rawFindings = scanForSecretsAndPaths(yamlText);
+    if (!parsed.ok) {
       return {
-        valid: true as const,
-        errors: [] as string[],
-        manifest: parsed.manifest,
-        readiness,
+        valid: false as const,
+        errors: parsed.errors,
+        manifest: null,
+        readiness: null,
         rawFindings,
       };
     }
 
-    const readiness = evaluateReadiness(manifest, {
+    const base = evaluateReadiness(parsed.manifest, {
       codeDebuggedAndSmokePassed: pledgeSmoke,
       dependenciesAccessible: pledgeDeps,
     });
+    const rawSecrets = rawFindings.filter((f) => f.kind === "secret");
+    const rawPaths = rawFindings.filter((f) => f.kind === "local_path");
+
+    const mergedChecks = base.checks.map((chk) => {
+      if (chk.id === "no_secret_leaks" && rawSecrets.length > 0 && chk.passed) {
+        return {
+          ...chk,
+          passed: false,
+          detail: `在 YAML 原文（含注释）检测到 ${rawSecrets.length} 处疑似密钥泄露：${rawSecrets
+            .map((f) => `${f.rule}(${f.match})`)
+            .join("、")}`,
+        };
+      }
+      if (chk.id === "no_hardcoded_local_paths" && rawPaths.length > 0 && chk.passed) {
+        return {
+          ...chk,
+          passed: false,
+          detail: `在 YAML 原文（含注释）检测到 ${rawPaths.length} 处本机路径：${rawPaths
+            .map((f) => f.match)
+            .join("、")}`,
+        };
+      }
+      return chk;
+    });
+
+    const blockers = mergedChecks.filter((c) => c.severity === "blocker" && !c.passed);
+    const warnings = mergedChecks.filter((c) => c.severity === "warning" && !c.passed);
+
     return {
       valid: true as const,
       errors: [] as string[],
-      manifest,
-      readiness,
-      rawFindings: readiness.findings,
+      manifest: parsed.manifest,
+      readiness: {
+        ready: blockers.length === 0,
+        checks: mergedChecks,
+        blockers,
+        warnings,
+        findings: rawFindings.length > 0 ? rawFindings : base.findings,
+      },
+      rawFindings,
     };
-  }, [editorMode, yamlText, manifest, pledgeSmoke, pledgeDeps]);
+  }, [yamlText, pledgeSmoke, pledgeDeps]);
 
   if (!user) return null;
-
-  const switchEditorMode = (next: "yaml" | "form") => {
-    if (next === editorMode) return;
-    if (next === "form") {
-      const parsed = parseRelayYaml(yamlText);
-      if (parsed.ok) {
-        setManifest(parsed.manifest);
-      } else {
-        pushToast("warn", "当前 YAML 存在语法或必填项错误，已保留最近一次有效表单内容");
-      }
-    } else {
-      setYamlText(serializeRelayYaml(manifest));
-    }
-    setEditorMode(next);
-  };
 
   const handleDeleteDraft = async (draft: Quest) => {
     if (!window.confirm(`确定删除草稿「${draft.spec.title}」吗？`)) return;
@@ -207,13 +169,12 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
   };
 
   const handleSave = async (publishImmediately: boolean) => {
-    const activeManifest = parsedState.manifest;
-    if (!activeManifest) {
+    if (!parsedState.valid || !parsedState.manifest) {
       pushToast("error", "请先修正 YAML 解析错误");
       return;
     }
     if (publishImmediately && !parsedState.readiness?.ready) {
-      pushToast("error", "尚有未通过的发布检查项或未勾选承诺");
+      pushToast("error", "尚有未通过的发布护栏检查或未勾选两项承诺");
       return;
     }
 
@@ -226,16 +187,13 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
       let savedQuest: Quest;
       if (editingQuest) {
         const res = await api.updateQuest(editingQuest.id, {
-          ...(editorMode === "yaml" ? { yaml: yamlText } : { manifest: activeManifest }),
+          yaml: yamlText,
           pledges,
           version: editingQuest.version,
         });
         savedQuest = res.quest;
       } else {
-        const res = await api.createQuest({
-          ...(editorMode === "yaml" ? { yaml: yamlText } : { manifest: activeManifest }),
-          pledges,
-        });
+        const res = await api.createQuest({ yaml: yamlText, pledges });
         savedQuest = res.quest;
       }
 
@@ -247,7 +205,10 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
         savedQuest = pubRes.quest;
         pushToast("success", `委托 ${savedQuest.id} 已正式挂上委托板！`);
       } else {
-        pushToast("success", editingQuest ? `已保存对 ${savedQuest.id} 的修改` : `草稿 ${savedQuest.id} 已保存`);
+        pushToast(
+          "success",
+          editingQuest ? `已保存对 ${savedQuest.id} 的修改` : `草稿 ${savedQuest.id} 已保存`,
+        );
       }
 
       await refreshQuests();
@@ -259,15 +220,6 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
       setSaving(false);
     }
   };
-
-  const updateDep = (idx: number, patch: Partial<Dependency>) => {
-    setManifest((prev) => ({
-      ...prev,
-      inputs: prev.inputs.map((item, i) => (i === idx ? { ...item, ...patch } : item)),
-    }));
-  };
-
-  const peerUsers = users.filter((u) => u.id !== user.id);
 
   return (
     <main className="page-shell">
@@ -282,7 +234,7 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
             {editingQuest ? `修订委托卷轴 ${editingQuest.id}` : "拟定悬赏委托卷轴"}
           </h1>
           <span className="plaque-sub">
-            推荐由本地 Agent 扫描仓库推草稿，再在网页落印发布；也可直接填写或粘贴 relay.yaml
+            推荐让随行 Agent 通过远程 MCP 调用 relay_draft 推草稿，再在网页落印发布；也可直接粘贴 relay.yaml 创建
           </span>
         </div>
       </div>
@@ -301,17 +253,17 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
         <button
           type="button"
           role="tab"
-          aria-selected={topTab === "manual"}
-          className={`scroll-tab ${topTab === "manual" ? "active" : ""}`}
-          onClick={() => setTopTab("manual")}
+          aria-selected={topTab === "yaml"}
+          className={`scroll-tab ${topTab === "yaml" ? "active" : ""}`}
+          onClick={() => setTopTab("yaml")}
         >
-          手动填写 / 粘贴 relay.yaml 创建
+          粘贴 relay.yaml 快速创建草稿
         </button>
       </div>
 
       {topTab === "drafts" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          {/* Compact 3-Step Roman-Numeral Horizontal Guide */}
+          {/* Compact 3-Step Roman-Numeral Guide (Remote MCP First) */}
           <section className="parchment-sheet" style={{ padding: "20px 22px" }}>
             <div className="steps-3-grid">
               <div>
@@ -320,20 +272,20 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                     <span>I</span>
                   </span>
                   <strong className="font-serif" style={{ fontSize: 15 }}>
-                    准备轻量 relay.yaml
+                    接入远程 MCP（15 秒免安装）
                   </strong>
                 </div>
                 <p style={{ margin: "0 0 8px", fontSize: 13, color: "var(--ink-secondary)", lineHeight: 1.55 }}>
-                  在实验仓库根目录执行 <code className="font-mono">npm run cli -- init</code>{" "}
-                  或下载示例模板，写清目标、数据集 ID、冒烟命令与验收点。
+                  无需克隆本仓库或安装 CLI，在 Claude Code / Cursor / Antigravity 中直接接入远程{" "}
+                  <code className="font-mono">/mcp</code> 端点即可。
                 </p>
                 <button
                   type="button"
                   className="btn btn-secondary btn-xs"
-                  onClick={() => downloadTextFile("relay.yaml", createSampleYaml())}
+                  onClick={() => navigate("/agent")}
                 >
-                  <Download size={12} />
-                  <span>下载示例 relay.yaml</span>
+                  <span>前往配置远程 MCP</span>
+                  <ArrowRight size={12} />
                 </button>
               </div>
 
@@ -343,41 +295,42 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                     <span>II</span>
                   </span>
                   <strong className="font-serif" style={{ fontSize: 15 }}>
-                    本地预检并推送草稿
+                    让 Agent 冒烟并推草稿
                   </strong>
                 </div>
                 <p style={{ margin: "0 0 8px", fontSize: 13, color: "var(--ink-secondary)", lineHeight: 1.55 }}>
-                  终端或 Coding Agent 一键跑本地冒烟、扫描密钥与绝对路径并推送草稿到平台：
+                  在实验仓库对你的 Coding Agent 说一句，自动跑冒烟并调用{" "}
+                  <code className="font-mono">relay_draft</code>：
                 </p>
                 <div
                   style={{
-                    display: "inline-flex",
+                    display: "flex",
                     alignItems: "center",
+                    justifyContent: "space-between",
                     gap: 6,
                     background: "var(--bg-ledger)",
                     border: "1px solid var(--border-default)",
                     borderRadius: 3,
-                    padding: "4px 8px",
-                    maxWidth: "100%",
+                    padding: "5px 8px",
                   }}
                 >
-                  <code className="font-mono" style={{ fontSize: 11.5, overflowX: "auto" }}>
-                    npm run cli -- draft --run-smoke
-                  </code>
+                  <span style={{ fontSize: 12, color: "var(--ink-primary)", lineHeight: 1.4 }}>
+                    「跑完冒烟后用 relay_draft 推送草稿」
+                  </span>
                   <button
                     type="button"
-                    className={`btn btn-xs ${copiedCmd ? "btn-pine" : "btn-secondary"}`}
-                    style={{ height: 22, padding: "0 6px" }}
-                    aria-label={copiedCmd ? "已复制预检推送命令" : "复制预检推送命令"}
-                    title="复制命令"
+                    className={`btn btn-xs ${copiedPrompt ? "btn-pine" : "btn-secondary"}`}
+                    style={{ height: 22, padding: "0 6px", flexShrink: 0 }}
+                    aria-label={copiedPrompt ? "已复制给 Agent 的指令" : "复制给 Agent 的起草指令"}
+                    title="复制给 Agent 的起草指令"
                     onClick={async () => {
-                      if (await copyToClipboard("npm run cli -- draft --run-smoke")) {
-                        setCopiedCmd(true);
-                        window.setTimeout(() => setCopiedCmd(false), 1800);
+                      if (await copyToClipboard(AGENT_DRAFT_PROMPT)) {
+                        setCopiedPrompt(true);
+                        window.setTimeout(() => setCopiedPrompt(false), 1800);
                       }
                     }}
                   >
-                    {copiedCmd ? <Check size={11} /> : <Copy size={11} />}
+                    {copiedPrompt ? <Check size={11} /> : <Copy size={11} />}
                   </button>
                 </div>
               </div>
@@ -392,16 +345,15 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                   </strong>
                 </div>
                 <p style={{ margin: "0 0 8px", fontSize: 13, color: "var(--ink-secondary)", lineHeight: 1.55 }}>
-                  在下方草稿箱打开预览，确认两项人类承诺，点击「正式发布」即可挂上委托板。
+                  在下方草稿箱打开预览，勾选两项承诺，点「正式发布」即可挂榜。也可先下载示例模板：
                 </p>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-xs"
-                  style={{ color: "var(--crimson)", padding: "0 2px" }}
-                  onClick={() => navigate("/agent")}
+                  className="btn btn-secondary btn-xs"
+                  onClick={() => downloadTextFile("relay.yaml", createSampleYaml())}
                 >
-                  <span>尚未配置 CLI / MCP？前往「接入 Agent」</span>
-                  <ArrowRight size={12} />
+                  <Download size={12} />
+                  <span>下载示例 relay.yaml</span>
                 </button>
               </div>
             </div>
@@ -425,11 +377,11 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                 className="btn btn-primary btn-sm"
                 onClick={() => {
                   setEditingQuest(null);
-                  setTopTab("manual");
+                  setTopTab("yaml");
                 }}
               >
                 <Plus size={14} />
-                <span>手动起草新委托</span>
+                <span>粘贴 relay.yaml 起草</span>
               </button>
             </div>
 
@@ -442,20 +394,28 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                   草稿箱为空
                 </div>
                 <p style={{ margin: "6px 0 16px", fontSize: 13, color: "var(--ink-muted)" }}>
-                  可以通过本地 CLI/MCP 推送一份新草稿，或者直接在线填写 / 粘贴 relay.yaml 创建。
+                  可让随行 Agent 通过远程 MCP 调用 <code className="font-mono">relay_draft</code>{" "}
+                  推送草稿，或直接粘贴 <code className="font-mono">relay.yaml</code> 创建。
                 </p>
-                <div style={{ display: "inline-flex", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
+                <div
+                  style={{
+                    display: "inline-flex",
+                    gap: 10,
+                    flexWrap: "wrap",
+                    justifyContent: "center",
+                  }}
+                >
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={() => navigate("/agent")}
                   >
-                    查看接入 Agent 指南
+                    15 秒接入远程 MCP
                   </button>
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    onClick={() => setTopTab("manual")}
+                    onClick={() => setTopTab("yaml")}
                   >
                     直接粘贴 relay.yaml 创建
                   </button>
@@ -495,7 +455,7 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                             {hasLeak ? (
                               <span className="pill pill-crimson">⚠ 检测到密钥或本机路径风险</span>
                             ) : nonPledgeBlockers.length === 0 ? (
-                              <span className="pill pill-pine">✓ 规格检查全部就绪</span>
+                              <span className="pill pill-pine">✓ 4 项护栏全部就绪</span>
                             ) : (
                               <span className="pill pill-ochre">
                                 缺 {nonPledgeBlockers.length} 项必填规格
@@ -551,9 +511,8 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
           </section>
         </div>
       ) : (
-        /* Tab B: Manual Form / Paste relay.yaml Creator with Live Validation & Secret Scan */
+        /* Tab B: Paste relay.yaml Creator + Live 4-Guardrail & 2-Pledge Readiness Panel */
         <div className="publish-editor-layout">
-          {/* Left Editor */}
           <section className="parchment-sheet" style={{ padding: 20 }}>
             <div
               style={{
@@ -562,644 +521,80 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                 justifyContent: "space-between",
                 flexWrap: "wrap",
                 gap: 10,
-                paddingBottom: 14,
-                marginBottom: 16,
+                paddingBottom: 12,
+                marginBottom: 14,
                 borderBottom: "1px solid var(--border-subtle)",
               }}
             >
-              <div style={{ display: "flex", gap: 6 }}>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${editorMode === "yaml" ? "btn-primary" : "btn-secondary"}`}
-                  onClick={() => switchEditorMode("yaml")}
-                >
-                  <FileCode2 size={14} />
-                  <span>粘贴 relay.yaml</span>
-                </button>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${editorMode === "form" ? "btn-primary" : "btn-secondary"}`}
-                  onClick={() => switchEditorMode("form")}
-                >
-                  <Sparkles size={14} />
-                  <span>表单引导填写</span>
-                </button>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                <FileCode2 size={16} color="var(--brass-dark)" />
+                <strong className="font-serif" style={{ fontSize: 15.5 }}>
+                  relay.yaml 规格正文
+                </strong>
               </div>
 
-              <div style={{ display: "flex", gap: 6 }}>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-xs"
+                  onClick={() => setYamlText(createSampleYaml())}
+                >
+                  填入标准模板
+                </button>
                 <button
                   type="button"
                   className="btn btn-secondary btn-xs"
                   onClick={() => {
-                    const sample = createSampleManifest();
-                    setManifest(sample);
-                    setYamlText(serializeRelayYaml(sample));
+                    const p = parseRelayYaml(yamlText);
+                    if (p.ok) {
+                      setYamlText(serializeRelayYaml(p.manifest));
+                      pushToast("success", "YAML 已规范化整理");
+                    } else {
+                      pushToast("error", p.errors[0]);
+                    }
                   }}
                 >
-                  填入标准模板
+                  格式化 YAML
                 </button>
-                {editorMode === "yaml" && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-xs"
-                    onClick={() => {
-                      const p = parseRelayYaml(yamlText);
-                      if (p.ok) {
-                        setYamlText(serializeRelayYaml(p.manifest));
-                        pushToast("success", "YAML 已规范化整理");
-                      } else {
-                        pushToast("error", p.errors[0]);
-                      }
-                    }}
-                  >
-                    格式化 YAML
-                  </button>
-                )}
-                {editorMode === "form" && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs"
-                    onClick={() => setManifest(createEmptyManifest())}
-                  >
-                    清空表单
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-xs"
+                  onClick={() => downloadTextFile("relay.yaml", yamlText)}
+                >
+                  <Download size={12} />
+                  <span>下载</span>
+                </button>
               </div>
             </div>
 
-            {editorMode === "yaml" ? (
-              <div>
-                <textarea
-                  className="yaml-editor-textarea"
-                  spellCheck={false}
-                  value={yamlText}
-                  onChange={(e) => setYamlText(e.target.value)}
-                  aria-label="relay.yaml 编辑器"
-                />
-                {!parsedState.valid && (
-                  <div className="alert-bar alert-crimson" style={{ marginTop: 12 }}>
-                    <XCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-                    <div>
-                      <strong>YAML 解析或字段校验未通过：</strong>
-                      <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
-                        {parsedState.errors.map((e, i) => (
-                          <li key={i}>{e}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              /* Guided 5-Section Form */
-              <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-                {/* 1. 基本目标与指名 */}
+            <textarea
+              className="yaml-editor-textarea"
+              spellCheck={false}
+              value={yamlText}
+              onChange={(e) => setYamlText(e.target.value)}
+              aria-label="relay.yaml 编辑器"
+            />
+
+            {!parsedState.valid && (
+              <div className="alert-bar alert-crimson" style={{ marginTop: 12 }}>
+                <XCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
                 <div>
-                  <h3 className="font-serif" style={{ margin: "0 0 10px", fontSize: 15 }}>
-                    ① 基本目标与可见范围
-                  </h3>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    <div>
-                      <label className="field-label">委托标题</label>
-                      <input
-                        className="input"
-                        placeholder="如：ViT-B LoRA rank=8 消融实验"
-                        value={manifest.title}
-                        onChange={(e) => setManifest({ ...manifest, title: e.target.value })}
-                      />
-                    </div>
-                    <div>
-                      <label className="field-label">一句话实验目标</label>
-                      <input
-                        className="input"
-                        placeholder="简明说明要验证的假设或要补齐的论文表格"
-                        value={manifest.goal}
-                        onChange={(e) => setManifest({ ...manifest, goal: e.target.value })}
-                      />
-                    </div>
-                    <div>
-                      <label className="field-label">背景上下文</label>
-                      <textarea
-                        className="textarea"
-                        rows={2}
-                        placeholder="说明本地已验证的部分及本次为何需要更大算力"
-                        value={manifest.context}
-                        onChange={(e) => setManifest({ ...manifest, context: e.target.value })}
-                      />
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
-                      <div>
-                        <label className="field-label">截止日期</label>
-                        <input
-                          type="date"
-                          className="input font-mono"
-                          value={manifest.deadline.slice(0, 10)}
-                          onChange={(e) => setManifest({ ...manifest, deadline: e.target.value })}
-                        />
-                      </div>
-                      <div>
-                        <label className="field-label">委托方式</label>
-                        <select
-                          className="select"
-                          value={manifest.mode}
-                          onChange={(e) =>
-                            setManifest({
-                              ...manifest,
-                              mode: e.target.value as QuestMode,
-                              targetUserId:
-                                e.target.value === "directed"
-                                  ? manifest.targetUserId || peerUsers[0]?.id
-                                  : undefined,
-                            })
-                          }
-                        >
-                          <option value="open">开放委托（全员可见）</option>
-                          <option value="directed">指名委托（仅双方可见）</option>
-                        </select>
-                      </div>
-                      {manifest.mode === "directed" ? (
-                        <div>
-                          <label className="field-label">指名给哪位同门</label>
-                          <select
-                            className="select"
-                            value={manifest.targetUserId ?? ""}
-                            onChange={(e) =>
-                              setManifest({ ...manifest, targetUserId: e.target.value })
-                            }
-                          >
-                            <option value="">请选择同门</option>
-                            {peerUsers.map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {u.displayName} ({u.username})
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      ) : (
-                        <div>
-                          <label className="field-label">致谢说明（可选）</label>
-                          <input
-                            className="input"
-                            placeholder="如：论文致谢，回校请喝咖啡"
-                            value={manifest.thanks ?? ""}
-                            onChange={(e) => setManifest({ ...manifest, thanks: e.target.value })}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. 算力与预估依据 */}
-                <div style={{ paddingTop: 14, borderTop: "1px solid var(--border-subtle)" }}>
-                  <h3 className="font-serif" style={{ margin: "0 0 10px", fontSize: 15 }}>
-                    ② 算力需求与实测预估依据
-                  </h3>
-                  <div style={{ display: "grid", gridTemplateColumns: "1.4fr 0.7fr 0.8fr 0.8fr", gap: 8, marginBottom: 10 }}>
-                    <div>
-                      <label className="field-label">期望显卡型号</label>
-                      <input
-                        className="input font-mono"
-                        value={manifest.gpu.type}
-                        onChange={(e) =>
-                          setManifest({ ...manifest, gpu: { ...manifest.gpu, type: e.target.value } })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className="field-label">卡数</label>
-                      <input
-                        type="number"
-                        min={1}
-                        className="input font-mono"
-                        value={manifest.gpu.count}
-                        onChange={(e) =>
-                          setManifest({
-                            ...manifest,
-                            gpu: { ...manifest.gpu, count: Number(e.target.value) || 1 },
-                          })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className="field-label">单卡显存 GB</label>
-                      <input
-                        type="number"
-                        min={1}
-                        className="input font-mono"
-                        value={manifest.gpu.vramGb}
-                        onChange={(e) =>
-                          setManifest({
-                            ...manifest,
-                            gpu: { ...manifest.gpu, vramGb: Number(e.target.value) || 24 },
-                          })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className="field-label">需要磁盘 GB</label>
-                      <input
-                        type="number"
-                        min={1}
-                        className="input font-mono"
-                        value={manifest.gpu.diskGb}
-                        onChange={(e) =>
-                          setManifest({
-                            ...manifest,
-                            gpu: { ...manifest.gpu, diskGb: Number(e.target.value) || 50 },
-                          })
-                        }
-                      />
-                    </div>
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.4fr", gap: 8, marginBottom: 10 }}>
-                    <div>
-                      <label className="field-label">预计运行时长 (h)</label>
-                      <input
-                        type="number"
-                        min={0.5}
-                        step={0.5}
-                        className="input font-mono"
-                        value={manifest.gpu.estHours}
-                        onChange={(e) =>
-                          setManifest({
-                            ...manifest,
-                            gpu: { ...manifest.gpu, estHours: Number(e.target.value) || 1 },
-                          })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className="field-label">上限时长 (h)</label>
-                      <input
-                        type="number"
-                        min={0.5}
-                        step={0.5}
-                        className="input font-mono"
-                        value={manifest.gpu.maxHours}
-                        onChange={(e) =>
-                          setManifest({
-                            ...manifest,
-                            gpu: { ...manifest.gpu, maxHours: Number(e.target.value) || 2 },
-                          })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className="field-label">预计人工投入</label>
-                      <input
-                        className="input"
-                        placeholder="如：约 15 分钟"
-                        value={manifest.gpu.humanEffort}
-                        onChange={(e) =>
-                          setManifest({
-                            ...manifest,
-                            gpu: { ...manifest.gpu, humanEffort: e.target.value },
-                          })
-                        }
-                      />
-                    </div>
-                  </div>
-                  <div style={{ marginBottom: 8 }}>
-                    <label className="field-label">实测预估依据（至少 12 字）</label>
-                    <input
-                      className="input"
-                      placeholder="如：单卡 4090 实测 0.64s/step，4×A100 折算约 12 小时"
-                      value={manifest.gpu.basis}
-                      onChange={(e) =>
-                        setManifest({ ...manifest, gpu: { ...manifest.gpu, basis: e.target.value } })
-                      }
-                    />
-                  </div>
-                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}>
-                    <input
-                      type="checkbox"
-                      checked={manifest.gpu.resumable}
-                      onChange={(e) =>
-                        setManifest({
-                          ...manifest,
-                          gpu: { ...manifest.gpu, resumable: e.target.checked },
-                        })
-                      }
-                    />
-                    <span>支持断点续跑（预计超过 8 小时的任务必填）</span>
-                  </label>
-                </div>
-
-                {/* 3. 数据依赖 */}
-                <div style={{ paddingTop: 14, borderTop: "1px solid var(--border-subtle)" }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-                    <h3 className="font-serif" style={{ margin: 0, fontSize: 15 }}>
-                      ③ 公共标准数据集 / 私有依赖
-                    </h3>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-xs"
-                      onClick={() =>
-                        setManifest({
-                          ...manifest,
-                          inputs: [
-                            ...manifest.inputs,
-                            {
-                              kind: "public_dataset",
-                              id: "imagenet-1k",
-                              version: "2024",
-                              sizeGb: 150,
-                              sizeLabel: "150 GB",
-                            },
-                          ],
-                        })
-                      }
-                    >
-                      <Plus size={12} />
-                      <span>添加依赖</span>
-                    </button>
-                  </div>
-                  {manifest.inputs.length === 0 ? (
-                    <div style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
-                      暂无外部数据依赖，可点击右上角添加公共数据集（命中同门本地缓存）或私有数据。
-                    </div>
-                  ) : (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      {manifest.inputs.map((dep, idx) => (
-                        <div
-                          key={idx}
-                          style={{
-                            padding: 10,
-                            background: "var(--bg-parchment-tint)",
-                            border: "1px solid var(--border-subtle)",
-                            borderRadius: 3,
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: 8,
-                          }}
-                        >
-                          <div style={{ display: "grid", gridTemplateColumns: "130px 1fr 90px 90px auto", gap: 6 }}>
-                            <select
-                              className="select input-sm"
-                              value={dep.kind}
-                              onChange={(e) =>
-                                updateDep(idx, { kind: e.target.value as DependencyKind })
-                              }
-                            >
-                              <option value="public_dataset">公共数据集</option>
-                              <option value="private_data">私有数据</option>
-                            </select>
-                            <input
-                              className="input input-sm font-mono"
-                              placeholder="标准 ID，如 imagenet-1k"
-                              value={dep.id}
-                              onChange={(e) => updateDep(idx, { id: e.target.value })}
-                            />
-                            <input
-                              className="input input-sm font-mono"
-                              placeholder="版本"
-                              value={dep.version}
-                              onChange={(e) => updateDep(idx, { version: e.target.value })}
-                            />
-                            <input
-                              className="input input-sm font-mono"
-                              placeholder="如 150 GB"
-                              value={dep.sizeLabel}
-                              onChange={(e) => updateDep(idx, { sizeLabel: e.target.value })}
-                            />
-                            <button
-                              type="button"
-                              className="btn btn-danger-ghost btn-xs"
-                              title="删除依赖"
-                              aria-label="删除此条数据依赖"
-                              onClick={() =>
-                                setManifest({
-                                  ...manifest,
-                                  inputs: manifest.inputs.filter((_, i) => i !== idx),
-                                })
-                              }
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                          {dep.kind === "private_data" && (
-                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-                              <input
-                                className="input input-sm font-mono"
-                                placeholder="私有地址 URI（接取前自动脱敏）"
-                                value={dep.uri ?? ""}
-                                onChange={(e) => updateDep(idx, { uri: e.target.value })}
-                              />
-                              <input
-                                className="input input-sm"
-                                placeholder="获取/授权说明（接取前自动脱敏）"
-                                value={dep.access ?? ""}
-                                onChange={(e) => updateDep(idx, { access: e.target.value })}
-                              />
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* 4. 仓库、命令与冒烟参考 */}
-                <div style={{ paddingTop: 14, borderTop: "1px solid var(--border-subtle)" }}>
-                  <h3 className="font-serif" style={{ margin: "0 0 10px", fontSize: 15 }}>
-                    ④ 仓库、环境、命令与冒烟参考
-                  </h3>
-                  <div style={{ display: "grid", gridTemplateColumns: "1.6fr 1fr", gap: 8, marginBottom: 10 }}>
-                    <div>
-                      <label className="field-label">代码仓库地址</label>
-                      <input
-                        className="input font-mono"
-                        placeholder="https://github.com/..."
-                        value={manifest.repoUrl}
-                        onChange={(e) => setManifest({ ...manifest, repoUrl: e.target.value })}
-                      />
-                    </div>
-                    <div>
-                      <label className="field-label">固定 Commit SHA（7–40 位）</label>
-                      <input
-                        className="input font-mono"
-                        placeholder="3f2a9c1b4d8e"
-                        value={manifest.commit}
-                        onChange={(e) => setManifest({ ...manifest, commit: e.target.value })}
-                      />
-                    </div>
-                  </div>
-                  <div style={{ marginBottom: 10 }}>
-                    <label className="field-label">运行环境说明</label>
-                    <input
-                      className="input font-mono"
-                      value={manifest.env}
-                      onChange={(e) => setManifest({ ...manifest, env: e.target.value })}
-                    />
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    <div>
-                      <label className="field-label">冒烟命令（commands.smoke）</label>
-                      <input
-                        className="input font-mono"
-                        value={manifest.commands.smoke}
-                        onChange={(e) =>
-                          setManifest({
-                            ...manifest,
-                            commands: { ...manifest.commands, smoke: e.target.value },
-                          })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className="field-label">正式运行命令（commands.run）</label>
-                      <input
-                        className="input font-mono"
-                        value={manifest.commands.run}
-                        onChange={(e) =>
-                          setManifest({
-                            ...manifest,
-                            commands: { ...manifest.commands, run: e.target.value },
-                          })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className="field-label">冒烟参考区间（smokeRef.summary）</label>
-                      <input
-                        className="input"
-                        placeholder="如：50 step loss 在 4.2–5.0，单步 0.6s 左右"
-                        value={manifest.smokeRef.summary}
-                        onChange={(e) =>
-                          setManifest({
-                            ...manifest,
-                            smokeRef: { ...manifest.smokeRef, summary: e.target.value },
-                          })
-                        }
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* 5. 验收与交付 */}
-                <div style={{ paddingTop: 14, borderTop: "1px solid var(--border-subtle)" }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-                    <h3 className="font-serif" style={{ margin: 0, fontSize: 15 }}>
-                      ⑤ 验收清单与交付约定
-                    </h3>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-xs"
-                      onClick={() =>
-                        setManifest({
-                          ...manifest,
-                          acceptance: [...manifest.acceptance, { text: "", check: "" }],
-                        })
-                      }
-                    >
-                      <Plus size={12} />
-                      <span>添加验收点</span>
-                    </button>
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}>
-                    {manifest.acceptance.map((item, idx) => (
-                      <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 6 }}>
-                        <input
-                          className="input input-sm"
-                          placeholder="验收项描述"
-                          value={item.text}
-                          onChange={(e) =>
-                            setManifest({
-                              ...manifest,
-                              acceptance: manifest.acceptance.map((a, i) =>
-                                i === idx ? { ...a, text: e.target.value } : a,
-                              ),
-                            })
-                          }
-                        />
-                        <input
-                          className="input input-sm font-mono"
-                          placeholder="可核验 check 条件"
-                          value={item.check ?? ""}
-                          onChange={(e) =>
-                            setManifest({
-                              ...manifest,
-                              acceptance: manifest.acceptance.map((a, i) =>
-                                i === idx ? { ...a, check: e.target.value } : a,
-                              ),
-                            })
-                          }
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-danger-ghost btn-xs"
-                          disabled={manifest.acceptance.length <= 1}
-                          title="删除验收项"
-                          aria-label="删除此条验收项"
-                          onClick={() =>
-                            setManifest({
-                              ...manifest,
-                              acceptance: manifest.acceptance.filter((_, i) => i !== idx),
-                            })
-                          }
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
+                  <strong>YAML 解析或字段校验未通过：</strong>
+                  <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                    {parsedState.errors.map((e, i) => (
+                      <li key={i}>{e}</li>
                     ))}
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "130px 1fr 1fr", gap: 8 }}>
-                    <div>
-                      <label className="field-label">交付方式</label>
-                      <select
-                        className="select input-sm"
-                        value={manifest.deliver.kind}
-                        onChange={(e) =>
-                          setManifest({
-                            ...manifest,
-                            deliver: { ...manifest.deliver, kind: e.target.value as DeliverKind },
-                          })
-                        }
-                      >
-                        <option value="pr">GitHub PR</option>
-                        <option value="link">结果链接</option>
-                        <option value="other">其他约定</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="field-label">交付去处（目标仓库或链接）</label>
-                      <input
-                        className="input input-sm font-mono"
-                        value={manifest.deliver.target}
-                        onChange={(e) =>
-                          setManifest({
-                            ...manifest,
-                            deliver: { ...manifest.deliver, target: e.target.value },
-                          })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className="field-label">建议分支（可选）</label>
-                      <input
-                        className="input input-sm font-mono"
-                        placeholder="results/exp-01"
-                        value={manifest.deliver.branch ?? ""}
-                        onChange={(e) =>
-                          setManifest({
-                            ...manifest,
-                            deliver: { ...manifest.deliver, branch: e.target.value },
-                          })
-                        }
-                      />
-                    </div>
-                  </div>
+                  </ul>
                 </div>
               </div>
             )}
           </section>
 
-          {/* Right Sticky Live Readiness & Secret Leak Scanner */}
-          <aside style={{ position: "sticky", top: 80 }}>
-            <div className="parchment-sheet counter-card accent-crimson" style={{ padding: 18 }}>
+          {/* Right Sticky Steward Readiness & Leak Scanner */}
+          <aside style={{ position: "sticky", top: 84 }}>
+            <div className="parchment-sheet desk-card turn-border">
               <div className="counter-head">
-                <h2 className="counter-title">实时就绪与安全扫描</h2>
+                <h2 className="counter-title">执事核验账单</h2>
                 {parsedState.readiness ? (
                   <span
                     className={`pill ${parsedState.readiness.ready ? "pill-pine" : "pill-ochre"}`}
@@ -1213,7 +608,6 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                 )}
               </div>
 
-              {/* Secret / Local Path Leak Detection Alert */}
               {parsedState.rawFindings.length > 0 && (
                 <div className="alert-bar alert-crimson" style={{ marginBottom: 12 }}>
                   <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
@@ -1231,9 +625,8 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                 </div>
               )}
 
-              {/* Checklist */}
               {parsedState.readiness && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 14 }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 7, marginBottom: 14 }}>
                   {parsedState.readiness.checks
                     .filter((c) => !c.id.startsWith("pledge_"))
                     .map((chk) => (
@@ -1252,11 +645,23 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                         }}
                       >
                         {chk.passed ? (
-                          <CheckCircle2 size={14} color="var(--pine)" style={{ flexShrink: 0, marginTop: 2 }} />
+                          <CheckCircle2
+                            size={14}
+                            color="var(--pine)"
+                            style={{ flexShrink: 0, marginTop: 2 }}
+                          />
                         ) : chk.severity === "blocker" ? (
-                          <XCircle size={14} color="var(--crimson)" style={{ flexShrink: 0, marginTop: 2 }} />
+                          <XCircle
+                            size={14}
+                            color="var(--crimson)"
+                            style={{ flexShrink: 0, marginTop: 2 }}
+                          />
                         ) : (
-                          <AlertTriangle size={14} color="var(--ochre)" style={{ flexShrink: 0, marginTop: 2 }} />
+                          <AlertTriangle
+                            size={14}
+                            color="var(--ochre)"
+                            style={{ flexShrink: 0, marginTop: 2 }}
+                          />
                         )}
                         <div>
                           <div style={{ fontWeight: chk.passed ? 400 : 600 }}>{chk.label}</div>
@@ -1269,10 +674,9 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                 </div>
               )}
 
-              {/* 2 Manual Pledges */}
               <div
                 style={{
-                  background: "var(--bg-parchment-tint)",
+                  background: "rgba(245, 236, 216, 0.72)",
                   border: "1px solid var(--border-subtle)",
                   borderRadius: 3,
                   padding: "10px 12px",
@@ -1320,7 +724,7 @@ export function PublishPage({ query }: { query: URLSearchParams }) {
                   disabled={saving || !parsedState.valid}
                   onClick={() => void handleSave(false)}
                 >
-                  {saving ? "保存中…" : editingQuest ? "保存修改" : "存为草稿"}
+                  {saving ? "保存中…" : editingQuest ? "保存草稿修改" : "存为草稿"}
                 </button>
               </div>
             </div>

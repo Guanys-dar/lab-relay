@@ -2338,12 +2338,12 @@ button {
 
 .agent-pill-body {
   margin-top: 8px;
-  padding: 8px 10px;
+  padding: 9px 10px;
   border-radius: 3px;
   background: var(--bg-ledger);
   border: 1px solid var(--border-default);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
@@ -2351,13 +2351,14 @@ button {
 }
 
 .agent-pill-cmd {
-  font-family: var(--font-mono);
-  font-size: 12px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.5;
   color: var(--ink-primary);
   flex: 1;
   min-width: 0;
-  overflow-x: auto;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* === CodeBlock (Dedicated Oak-Parchment Top Bar — Zero Overlap) === */

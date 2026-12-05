@@ -19,13 +19,22 @@ export function sha256Hex(input: string): string {
   return crypto.createHash("sha256").update(input, "utf8").digest("hex");
 }
 
-export function hashPassword(password: string): string {
+function scryptAsync(password: string, salt: string, keylen: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, keylen, (err, derivedKey) => {
+      if (err) reject(err);
+      else resolve(derivedKey);
+    });
+  });
+}
+
+export async function hashPassword(password: string): Promise<string> {
   const salt = crypto.randomBytes(16).toString("hex");
-  const derived = crypto.scryptSync(password, salt, SCRYPT_KEYLEN).toString("hex");
+  const derived = (await scryptAsync(password, salt, SCRYPT_KEYLEN)).toString("hex");
   return `scrypt$${salt}$${derived}`;
 }
 
-export function verifyPassword(password: string, storedHash: string): boolean {
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   const parts = storedHash.split("$");
   if (parts.length !== 3 || parts[0] !== "scrypt") {
     return false;
@@ -33,7 +42,7 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   const [, salt, expectedHex] = parts;
   if (!salt || !expectedHex) return false;
   const expectedBuf = Buffer.from(expectedHex, "hex");
-  const derivedBuf = crypto.scryptSync(password, salt, expectedBuf.length);
+  const derivedBuf = await scryptAsync(password, salt, expectedBuf.length);
   if (derivedBuf.length !== expectedBuf.length) {
     return false;
   }
@@ -43,8 +52,7 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   if (!cookieHeader) return out;
-  const parts = cookieHeader.split(";");
-  for (const part of parts) {
+  for (const part of cookieHeader.split(";")) {
     const idx = part.indexOf("=");
     if (idx <= 0) continue;
     const key = part.slice(0, idx).trim();
@@ -144,32 +152,44 @@ export function createPersonalToken(
   return { token: mapTokenRow(row), rawToken };
 }
 
+export function resolveBearerToken(
+  authHeader: string | undefined,
+  db: DatabaseSync,
+): AuthContext | null {
+  if (typeof authHeader !== "string" || !/^Bearer\s+/i.test(authHeader)) {
+    return null;
+  }
+  const rawToken = authHeader.replace(/^Bearer\s+/i, "").trim();
+  if (!rawToken) return null;
+
+  const tokenHash = sha256Hex(rawToken);
+  const row = db
+    .prepare(
+      `SELECT t.id AS token_id, u.id, u.username, u.display_name, u.role, u.title, u.created_at
+       FROM tokens t
+       JOIN users u ON u.id = t.user_id
+       WHERE t.token_hash = ? AND t.revoked_at IS NULL`,
+    )
+    .get(tokenHash) as Record<string, unknown> | undefined;
+  if (!row) return null;
+
+  const tokenId = String(row.token_id);
+  db.prepare("UPDATE tokens SET last_used_at = ? WHERE id = ?").run(
+    new Date().toISOString(),
+    tokenId,
+  );
+
+  return {
+    user: mapUserRow(row),
+    via: "agent",
+    tokenId,
+  };
+}
+
 export function resolveAuth(req: http.IncomingMessage, db: DatabaseSync): AuthContext | null {
   const authHeader = req.headers.authorization;
-  const nowIso = new Date().toISOString();
-
   if (typeof authHeader === "string" && /^Bearer\s+/i.test(authHeader)) {
-    const rawToken = authHeader.replace(/^Bearer\s+/i, "").trim();
-    if (!rawToken) return null;
-    const tokenHash = sha256Hex(rawToken);
-    const row = db
-      .prepare(
-        `SELECT t.id AS token_id, u.id, u.username, u.display_name, u.role, u.title, u.created_at
-         FROM tokens t
-         JOIN users u ON u.id = t.user_id
-         WHERE t.token_hash = ? AND t.revoked_at IS NULL`,
-      )
-      .get(tokenHash) as Record<string, unknown> | undefined;
-    if (!row) return null;
-
-    const tokenId = String(row.token_id);
-    db.prepare("UPDATE tokens SET last_used_at = ? WHERE id = ?").run(nowIso, tokenId);
-
-    return {
-      user: mapUserRow(row),
-      via: "agent",
-      tokenId,
-    };
+    return resolveBearerToken(authHeader, db);
   }
 
   const cookies = parseCookies(req.headers.cookie);
@@ -191,6 +211,7 @@ export function resolveAuth(req: http.IncomingMessage, db: DatabaseSync): AuthCo
 
   const sessionId = String(row.session_id);
   const expiresAt = String(row.expires_at);
+  const nowIso = new Date().toISOString();
   if (expiresAt <= nowIso) {
     db.prepare("DELETE FROM sessions WHERE id = ?").run(sessionId);
     return null;

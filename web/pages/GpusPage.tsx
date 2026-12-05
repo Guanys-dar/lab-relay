@@ -2,13 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowRight,
-  Check,
-  Copy,
   Cpu,
   HardDrive,
   Plus,
   Search,
-  Terminal,
   Trash2,
   X,
 } from "lucide-react";
@@ -20,9 +17,9 @@ import {
 } from "../../shared";
 import { api, formatApiError } from "../api";
 import { useApp } from "../context/AppContext";
+import { AgentHintPill } from "../components/AgentHintPill";
 import { InkStamp, StatusGem, UserSealAvatar } from "../components/GuildSvg";
 import {
-  copyToClipboard,
   formatDiskGb,
   formatRelativeTime,
   GPU_STATUS_META,
@@ -95,7 +92,6 @@ export function GpusPage() {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [datasetInput, setDatasetInput] = useState("");
-  const [copiedSync, setCopiedSync] = useState(false);
 
   useEffect(() => {
     if (editingId === "new" && myGpus.length > 0 && !dirty) {
@@ -729,10 +725,11 @@ export function GpusPage() {
                 <label className="field-label" htmlFor="gpu-note">
                   排队 / 空闲习惯说明
                 </label>
-                <input
+                <textarea
                   id="gpu-note"
-                  className="input input-sm"
-                  maxLength={100}
+                  className="textarea input-sm"
+                  rows={2}
+                  maxLength={160}
                   placeholder="如：工作日 22 点后常空，白天可排低优队列"
                   value={form.note}
                   onChange={(e) => updateField("note", e.target.value)}
@@ -860,60 +857,11 @@ export function GpusPage() {
               </div>
             </form>
 
-            {/* Compact CLI Sync Strip */}
-            <div
-              style={{
-                marginTop: 14,
-                padding: "10px 11px",
-                background: "var(--brass-soft)",
-                border: "1px solid var(--brass-border)",
-                borderRadius: 3,
-              }}
-            >
-              <div
-                style={{
-                  fontSize: 12,
-                  color: "var(--brass-dark)",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 5,
-                  marginBottom: 6,
-                }}
-              >
-                <Terminal size={12} />
-                <span>让集群节点自动汇报空余磁盘与本地数据集：</span>
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 6,
-                  background: "#FFFDF8",
-                  border: "1px solid var(--border-default)",
-                  borderRadius: 3,
-                  padding: "5px 8px",
-                }}
-              >
-                <code className="font-mono" style={{ fontSize: 11.5, overflowX: "auto" }}>
-                  npm run cli -- gpu sync
-                </code>
-                <button
-                  type="button"
-                  className={`btn btn-xs ${copiedSync ? "btn-pine" : "btn-secondary"}`}
-                  aria-label={copiedSync ? "已复制算力同步命令" : "复制算力同步命令"}
-                  title="复制命令"
-                  onClick={async () => {
-                    if (await copyToClipboard("npm run cli -- gpu sync")) {
-                      setCopiedSync(true);
-                      window.setTimeout(() => setCopiedSync(false), 1800);
-                    }
-                  }}
-                >
-                  {copiedSync ? <Check size={11} /> : <Copy size={11} />}
-                </button>
-              </div>
-            </div>
+            {/* Compact Remote MCP Auto-Sync Hint */}
+            <AgentHintPill
+              label="让 Agent 自动探测并同步算力"
+              prompt="对你的 Agent 说：用 nvidia-smi 和 df 检查本机显卡与空余磁盘，读取 ~/.config/lab-relay/datasets.yaml 核对已有公共数据集，然后调用 relay_gpu 同步状态"
+            />
           </div>
         </aside>
       </div>

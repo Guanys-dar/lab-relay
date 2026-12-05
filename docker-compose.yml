@@ -1,0 +1,31 @@
+services:
+  lab-relay:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lab-relay
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8787}:8787"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8787"
+      RELAY_DB_PATH: "/app/data/lab-relay.sqlite"
+      RELAY_PUBLIC_URL: "${RELAY_PUBLIC_URL:-}"
+      RELAY_SEED_DEMO: "${RELAY_SEED_DEMO:-0}"
+      RELAY_SECURE_COOKIE: "${RELAY_SECURE_COOKIE:-0}"
+      RELAY_ALLOW_PRIVATE_WEBHOOKS: "${RELAY_ALLOW_PRIVATE_WEBHOOKS:-0}"
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8787/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

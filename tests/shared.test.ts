@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  API_PATHS,
+  QUEST_PHASE_LABELS,
   canViewQuest,
   deriveFollowUpManifest,
   evaluateReadiness,
@@ -259,10 +261,11 @@ describe("scanForSecretsAndPaths", () => {
 });
 
 describe("evaluateReadiness", () => {
-  it("passes a complete manifest with both manual pledges checked", () => {
+  it("passes a complete manifest with 4 crisp guardrails and 2 manual pledges", () => {
     const report = evaluateReadiness(makeValidManifest(), ALL_PLEDGES);
     assert.equal(report.ready, true);
     assert.equal(report.blockers.length, 0);
+    assert.equal(report.checks.length, 6);
   });
 
   it("blocks publishing on >8h non-resumable, invalid commit, missing pledges, or secret leaks", () => {
@@ -289,13 +292,16 @@ describe("evaluateReadiness", () => {
 
     assert.equal(report.ready, false);
     const blockerIds = new Set(report.blockers.map((b) => b.id));
-    assert.ok(blockerIds.has("pinned_commit"));
-    assert.ok(blockerIds.has("gpu_and_basis"));
-    assert.ok(blockerIds.has("resumable_if_long"));
-    assert.ok(blockerIds.has("acceptance_checks"));
+    assert.ok(blockerIds.has("reproducible_spec"));
+    assert.ok(blockerIds.has("resources_and_resumable"));
     assert.ok(blockerIds.has("no_secret_leaks"));
     assert.ok(blockerIds.has("no_hardcoded_local_paths"));
     assert.ok(blockerIds.has("pledge_debugged_smoke"));
+    const specBlocker = report.blockers.find((b) => b.id === "reproducible_spec");
+    assert.ok(specBlocker?.detail.includes("Commit SHA"));
+    assert.ok(specBlocker?.detail.includes("check"));
+    const resBlocker = report.blockers.find((b) => b.id === "resources_and_resumable");
+    assert.ok(resBlocker?.detail.includes("断点续跑"));
   });
 });
 
@@ -395,7 +401,7 @@ describe("state machine transitions & human/agent boundaries", () => {
     assert.equal(claimed.quest.assigneeId, "user-senior");
     assert.equal(claimed.event.summary, "接取了委托（计划：预计今晚）");
 
-    // Senior's agent reports progress
+    // Senior's agent reports progress with localized Chinese phase labels
     const prog = transitionQuest(
       claimed.quest,
       { type: "update_progress", phase: "smoking", percent: 15, step: "step 20/50" },
@@ -405,6 +411,18 @@ describe("state machine transitions & human/agent boundaries", () => {
     assert.equal(prog.ok, true);
     if (!prog.ok) return;
     assert.equal(prog.quest.phase, "smoking");
+    assert.equal(prog.event.summary, "更新阶段为 冒烟验证（15%） · step 20/50");
+
+    const runningProg = transitionQuest(
+      prog.quest,
+      { type: "update_progress", phase: "running", percent: 62 },
+      seniorAgent,
+      "2026-12-05T14:02:00Z",
+    );
+    assert.equal(runningProg.ok, true);
+    if (!runningProg.ok) return;
+    assert.equal(runningProg.event.summary, "更新阶段为 正式运行（62%）");
+    assert.equal(QUEST_PHASE_LABELS.collecting, "整理交付");
 
     // Senior's agent auto-returns on OOM (zero-debug principle)
     const ret = transitionQuest(
@@ -550,6 +568,15 @@ describe("state machine transitions & human/agent boundaries", () => {
     assert.equal(cancelled.ok, true);
     if (!cancelled.ok) return;
     assert.equal(cancelled.quest.state, "cancelled");
+  });
+
+  it("exposes v2.1 remote MCP, health, skill, and datasetsExample paths without pause/resume", () => {
+    assert.equal(API_PATHS.health, "/api/health");
+    assert.equal(API_PATHS.mcp, "/mcp");
+    assert.equal(API_PATHS.skill, "/SKILL.md");
+    assert.equal(API_PATHS.datasetsExample, "/install/datasets.example.yaml");
+    assert.equal("questPause" in API_PATHS, false);
+    assert.equal("questResume" in API_PATHS, false);
   });
 });
 

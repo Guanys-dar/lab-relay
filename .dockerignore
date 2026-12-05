@@ -1,0 +1,13 @@
+.git
+.github
+.claude
+.DS_Store
+node_modules
+dist
+data
+docs
+tests
+*.log
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

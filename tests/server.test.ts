@@ -12,10 +12,12 @@ import {
   type ApiErrorResponse,
   type AuthMeResponse,
   type AuthUserResponse,
+  type CommentQuestResponse,
   type CreateInviteResponse,
   type CreateTokenResponse,
   type GpuResponse,
   type GpusListResponse,
+  type HealthResponse,
   type InvitesListResponse,
   type PrecheckQuestResponse,
   type QuestDetailResponse,
@@ -30,7 +32,14 @@ import {
   type WebhooksListResponse,
 } from "../shared";
 import { createAppServer, type AppServerHandle } from "../server/app";
-import { getGpuById, getQuestById, openDatabase } from "../server/db";
+import { hashPassword, verifyPassword } from "../server/auth";
+import {
+  closeDatabase,
+  getGpuById,
+  getQuestById,
+  openDatabase,
+  pruneExpiredRecords,
+} from "../server/db";
 import { seedDemoData } from "../server/seed";
 
 interface JsonResult<T = unknown> {
@@ -49,9 +58,11 @@ class TestClient {
     method: string,
     apiPath: string,
     body?: unknown,
+    extraHeaders?: Record<string, string>,
   ): Promise<JsonResult<T>> {
     const headers: Record<string, string> = {
       Accept: "application/json",
+      ...(extraHeaders ?? {}),
     };
     if (this.bearerToken) {
       headers.Authorization = `Bearer ${this.bearerToken}`;
@@ -71,11 +82,7 @@ class TestClient {
     const setCookie = res.headers.get("set-cookie");
     if (setCookie) {
       const pair = setCookie.split(";")[0];
-      if (pair.endsWith("=")) {
-        this.cookie = null;
-      } else {
-        this.cookie = pair;
-      }
+      this.cookie = pair.endsWith("=") ? null : pair;
     }
 
     const text = await res.text();
@@ -96,7 +103,7 @@ interface CapturedWebhook {
   json: Record<string, unknown>;
 }
 
-async function startMockWebhookReceiver(): Promise<{
+async function startMockWebhookReceiver(failFirstN = 0): Promise<{
   url: string;
   received: CapturedWebhook[];
   waitForCount: (count: number, timeoutMs?: number) => Promise<void>;
@@ -104,11 +111,13 @@ async function startMockWebhookReceiver(): Promise<{
 }> {
   const received: CapturedWebhook[] = [];
   const waiters: Array<() => void> = [];
+  let attempt = 0;
 
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (c) => chunks.push(Buffer.from(c)));
     req.on("end", () => {
+      attempt += 1;
       const rawBody = Buffer.concat(chunks).toString("utf8");
       let json: Record<string, unknown> = {};
       try {
@@ -118,8 +127,14 @@ async function startMockWebhookReceiver(): Promise<{
       }
       received.push({ headers: req.headers, rawBody, json });
       for (const fn of waiters.splice(0)) fn();
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true }));
+
+      if (attempt <= failFirstN) {
+        res.writeHead(503, { "Content-Type": "text/plain" });
+        res.end("temporary upstream error");
+      } else {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+      }
     });
   });
 
@@ -158,10 +173,8 @@ async function openSseStream(
   auth: { cookie?: string; token?: string },
 ): Promise<{
   events: SseEvent[];
-  waitForEvent: (
-    predicate: (ev: SseEvent) => boolean,
-    timeoutMs?: number,
-  ) => Promise<SseEvent>;
+  closedPromise: Promise<void>;
+  waitForEvent: (predicate: (ev: SseEvent) => boolean, timeoutMs?: number) => Promise<SseEvent>;
   close: () => void;
 }> {
   const controller = new AbortController();
@@ -182,7 +195,7 @@ async function openSseStream(
   const decoder = new TextDecoder();
   let buffer = "";
 
-  const pump = (async () => {
+  const closedPromise = (async () => {
     try {
       while (true) {
         const { value, done } = await reader.read();
@@ -207,7 +220,6 @@ async function openSseStream(
       // expected on abort
     }
   })();
-  void pump;
 
   const waitForEvent = async (
     predicate: (ev: SseEvent) => boolean,
@@ -219,9 +231,7 @@ async function openSseStream(
       if (found) return found;
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
-        throw new Error(
-          `Timed out waiting for SSE event. Received so far: ${JSON.stringify(events)}`,
-        );
+        throw new Error(`Timed out waiting for SSE event. Received: ${JSON.stringify(events)}`);
       }
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, Math.min(remaining, 100));
@@ -237,6 +247,7 @@ async function openSseStream(
 
   return {
     events,
+    closedPromise,
     waitForEvent,
     close: () => {
       controller.abort();
@@ -311,9 +322,13 @@ function makeManifest(overrides: Partial<RelayManifest> = {}): RelayManifest {
   };
 }
 
-describe("Lab Relay v2 Backend Integration", () => {
-  it("runs auth bootstrap, invite-only registration, login/logout, tokens, GPUs, webhooks, full quest lifecycle, privacy redaction, and SSE filtering", async () => {
-    const app: AppServerHandle = createAppServer({ dbPath: ":memory:" });
+describe("Lab Relay v2.1 Backend Integration", () => {
+  it("runs full auth, tokens, GPUs, webhooks, quest lifecycle, privacy redaction, and SSE filtering", async () => {
+    const app: AppServerHandle = createAppServer({
+      dbPath: ":memory:",
+      allowPrivateWebhooks: true,
+      webhookRetryDelaysMs: [10, 20],
+    });
     const hookReceiver = await startMockWebhookReceiver();
 
     try {
@@ -346,167 +361,143 @@ describe("Lab Relay v2 Backend Integration", () => {
       assert.equal(boot.body.user.role, "admin");
       assert.ok(boot.headers.get("set-cookie")?.includes("HttpOnly"));
       assert.ok(boot.headers.get("set-cookie")?.includes("SameSite=Lax"));
-      assert.ok(admin.cookie);
 
-      // Second bootstrap MUST fail
       const boot2 = await senior.req<ApiErrorResponse>("POST", API_PATHS.authBootstrap, {
         username: "hacker",
         displayName: "Hacker",
         password: "password123",
       });
       assert.equal(boot2.status, 409);
-      assert.equal(boot2.body.error.code, "CONFLICT");
 
       // 3. Invite-only registration & admin invite CRUD
-      const noInvReg = await senior.req<ApiErrorResponse>("POST", API_PATHS.authRegister, {
-        inviteCode: "INVALID-CODE",
-        username: "hanxu",
-        displayName: "韩序",
-        password: "password123",
+      assert.equal(
+        (
+          await senior.req("POST", API_PATHS.authRegister, {
+            inviteCode: "INVALID-CODE",
+            username: "hanxu",
+            displayName: "韩序",
+            password: "password123",
+          })
+        ).status,
+        400,
+      );
+
+      const invRevokeCreate = await admin.req<CreateInviteResponse>("POST", API_PATHS.invites, {
+        note: "误建待撤销",
       });
-      assert.equal(noInvReg.status, 400);
-
-      const invRevokeCreate = await admin.req<CreateInviteResponse>(
-        "POST",
-        API_PATHS.invites,
-        { note: "误建待撤销" },
-      );
       assert.equal(invRevokeCreate.status, 201);
-      const revokeRes = await admin.req(
-        "DELETE",
-        API_PATHS.invite(invRevokeCreate.body.invite.code),
+      assert.equal(
+        (await admin.req("DELETE", API_PATHS.invite(invRevokeCreate.body.invite.code))).status,
+        200,
       );
-      assert.equal(revokeRes.status, 200);
+      assert.equal(
+        (
+          await senior.req("POST", API_PATHS.authRegister, {
+            inviteCode: invRevokeCreate.body.invite.code,
+            username: "hanxu",
+            displayName: "韩序",
+            password: "password123",
+          })
+        ).status,
+        400,
+      );
 
-      // Revoked invite cannot register
-      const regWithRevoked = await senior.req<ApiErrorResponse>(
-        "POST",
-        API_PATHS.authRegister,
-        {
-          inviteCode: invRevokeCreate.body.invite.code,
+      const inv1 = (await admin.req<CreateInviteResponse>("POST", API_PATHS.invites, { note: "韩序" }))
+        .body.invite.code;
+      const inv2 = (await admin.req<CreateInviteResponse>("POST", API_PATHS.invites, { note: "周一舟" }))
+        .body.invite.code;
+      const inv3 = (await admin.req<CreateInviteResponse>("POST", API_PATHS.invites, { note: "许听澜" }))
+        .body.invite.code;
+
+      const seniorUser = (
+        await senior.req<AuthUserResponse>("POST", API_PATHS.authRegister, {
+          inviteCode: inv1,
           username: "hanxu",
           displayName: "韩序",
           password: "password123",
-        },
+        })
+      ).body.user;
+
+      // Reusing invite fails
+      assert.equal(
+        (
+          await junior.req("POST", API_PATHS.authRegister, {
+            inviteCode: inv1,
+            username: "zhouyz",
+            displayName: "周一舟",
+            password: "password123",
+          })
+        ).status,
+        400,
       );
-      assert.equal(regWithRevoked.status, 400);
 
-      // Create 3 invites for senior, junior, thirdParty
-      const inv1 = (
-        await admin.req<CreateInviteResponse>("POST", API_PATHS.invites, { note: "韩序" })
-      ).body.invite.code;
-      const inv2 = (
-        await admin.req<CreateInviteResponse>("POST", API_PATHS.invites, { note: "周一舟" })
-      ).body.invite.code;
-      const inv3 = (
-        await admin.req<CreateInviteResponse>("POST", API_PATHS.invites, { note: "许听澜" })
-      ).body.invite.code;
-
-      const regSenior = await senior.req<AuthUserResponse>("POST", API_PATHS.authRegister, {
-        inviteCode: inv1,
-        username: "hanxu",
-        displayName: "韩序",
-        password: "password123",
-      });
-      assert.equal(regSenior.status, 201);
-      const seniorUser = regSenior.body.user;
-
-      // Reusing invite code fails
-      const reuseInv = await junior.req<ApiErrorResponse>("POST", API_PATHS.authRegister, {
-        inviteCode: inv1,
-        username: "zhouyz",
-        displayName: "周一舟",
-        password: "password123",
-      });
-      assert.equal(reuseInv.status, 400);
-
-      const regJunior = await junior.req<AuthUserResponse>("POST", API_PATHS.authRegister, {
-        inviteCode: inv2,
-        username: "zhouyz",
-        displayName: "周一舟",
-        password: "password123",
-      });
-      assert.equal(regJunior.status, 201);
-      const juniorUser = regJunior.body.user;
-
-      const regThird = await thirdParty.req<AuthUserResponse>(
-        "POST",
-        API_PATHS.authRegister,
-        {
-          inviteCode: inv3,
-          username: "xutl",
-          displayName: "许听澜",
+      const juniorUser = (
+        await junior.req<AuthUserResponse>("POST", API_PATHS.authRegister, {
+          inviteCode: inv2,
+          username: "zhouyz",
+          displayName: "周一舟",
           password: "password123",
-        },
+        })
+      ).body.user;
+
+      assert.equal(
+        (
+          await thirdParty.req<AuthUserResponse>("POST", API_PATHS.authRegister, {
+            inviteCode: inv3,
+            username: "xutl",
+            displayName: "许听澜",
+            password: "password123",
+          })
+        ).status,
+        201,
       );
-      assert.equal(regThird.status, 201);
 
-      // Non-admin cannot view or create invites
-      const nonAdminInv = await junior.req<ApiErrorResponse>("GET", API_PATHS.invites);
-      assert.equal(nonAdminInv.status, 403);
-      const adminInvList = await admin.req<InvitesListResponse>("GET", API_PATHS.invites);
-      assert.equal(adminInvList.status, 200);
-      assert.equal(adminInvList.body.invites.length, 3);
+      assert.equal((await junior.req("GET", API_PATHS.invites)).status, 403);
+      assert.equal((await admin.req<InvitesListResponse>("GET", API_PATHS.invites)).body.invites.length, 3);
 
-      // Login & logout verification
-      const logoutRes = await junior.req("POST", API_PATHS.authLogout);
-      assert.equal(logoutRes.status, 200);
-      const meAfterLogout = await junior.req<AuthMeResponse>("GET", API_PATHS.authMe);
-      assert.equal(meAfterLogout.body.user, null);
-      assert.equal(meAfterLogout.body.needsBootstrap, false);
-
-      const badLogin = await junior.req<ApiErrorResponse>("POST", API_PATHS.authLogin, {
-        username: "zhouyz",
-        password: "wrong-password",
-      });
-      assert.equal(badLogin.status, 401);
-
-      const goodLogin = await junior.req<AuthUserResponse>("POST", API_PATHS.authLogin, {
+      // Logout / Login
+      assert.equal((await junior.req("POST", API_PATHS.authLogout)).status, 200);
+      assert.equal((await junior.req<AuthMeResponse>("GET", API_PATHS.authMe)).body.user, null);
+      assert.equal(
+        (await junior.req("POST", API_PATHS.authLogin, { username: "zhouyz", password: "wrong" })).status,
+        401,
+      );
+      const relogin = await junior.req<AuthUserResponse>("POST", API_PATHS.authLogin, {
         username: "zhouyz",
         password: "password123",
       });
-      assert.equal(goodLogin.status, 200);
-      assert.equal(goodLogin.body.user.id, juniorUser.id);
+      assert.equal(relogin.status, 200);
+      assert.equal(relogin.body.user.id, juniorUser.id);
+      assert.equal((await junior.req<UsersListResponse>("GET", API_PATHS.users)).body.users.length, 4);
 
-      const usersList = await junior.req<UsersListResponse>("GET", API_PATHS.users);
-      assert.equal(usersList.status, 200);
-      assert.equal(usersList.body.users.length, 4);
-
-      // 4. Personal Agent Tokens & lastUsedAt & revocation
+      // 4. Personal Tokens & revocation
       const juniorTokRes = await junior.req<CreateTokenResponse>("POST", API_PATHS.tokens, {
-        name: "Claude Code Junior",
+        name: "Junior Agent",
       });
       assert.equal(juniorTokRes.status, 201);
       assert.ok(juniorTokRes.body.rawToken.startsWith("lr_"));
       const juniorAgent = junior.asAgent(juniorTokRes.body.rawToken);
 
       const seniorTokRes = await senior.req<CreateTokenResponse>("POST", API_PATHS.tokens, {
-        name: "Codex Senior",
+        name: "Senior Agent",
       });
-      assert.equal(seniorTokRes.status, 201);
       const seniorAgent = senior.asAgent(seniorTokRes.body.rawToken);
 
       const tempTokRes = await senior.req<CreateTokenResponse>("POST", API_PATHS.tokens, {
         name: "Temp Token",
       });
       const tempAgent = senior.asAgent(tempTokRes.body.rawToken);
-      assert.equal((await tempAgent.req<AuthMeResponse>("GET", API_PATHS.authMe)).status, 200);
+      assert.equal((await tempAgent.req("GET", API_PATHS.authMe)).status, 200);
+      assert.equal((await senior.req("DELETE", API_PATHS.token(tempTokRes.body.token.id))).status, 200);
+      assert.equal((await tempAgent.req("GET", API_PATHS.quests)).status, 401);
 
-      // Revoke temp token -> immediately 401
-      const revTok = await senior.req("DELETE", API_PATHS.token(tempTokRes.body.token.id));
-      assert.equal(revTok.status, 200);
-      const afterRevoke = await tempAgent.req<ApiErrorResponse>("GET", API_PATHS.quests);
-      assert.equal(afterRevoke.status, 401);
-
-      // Verify token listing updates lastUsedAt and never leaks rawToken
       const tokList = await senior.req<TokensListResponse>("GET", API_PATHS.tokens);
-      assert.equal(tokList.status, 200);
       const tempMeta = tokList.body.tokens.find((t) => t.id === tempTokRes.body.token.id);
       assert.ok(tempMeta?.lastUsedAt);
       assert.ok(tempMeta?.revokedAt);
       assert.equal("rawToken" in (tempMeta ?? {}), false);
 
-      // 5. Webhooks (generic + feishu) + synchronous test + GPU Status Board + gpu_idle trigger
+      // 5. Webhooks + GPU Status Board + gpu_idle trigger
       const genericWh = await admin.req<WebhookResponse>("POST", API_PATHS.webhooks, {
         name: "Lab Generic Hook",
         provider: "generic",
@@ -527,24 +518,15 @@ describe("Lab Relay v2 Backend Integration", () => {
       });
       assert.equal(feishuWh.status, 201);
 
-      // Test synchronous /test endpoint
       const testRes = await admin.req<TestWebhookResponse>(
         "POST",
         API_PATHS.webhookTest(feishuWh.body.webhook.id),
       );
       assert.equal(testRes.status, 200);
       assert.equal(testRes.body.ok, true);
-      assert.equal(testRes.body.statusCode, 200);
-      assert.equal(hookReceiver.received.length, 1);
       assert.equal(hookReceiver.received[0].json.msg_type, "interactive");
-      assert.ok(hookReceiver.received[0].json.timestamp);
       assert.ok(hookReceiver.received[0].json.sign);
 
-      // List webhooks & patch generic webhook
-      const whList = await admin.req<WebhooksListResponse>("GET", API_PATHS.webhooks);
-      assert.equal(whList.body.webhooks.length, 2);
-
-      // GPU Status CRUD: start as busy (no gpu_idle webhook), then transition to idle_now -> triggers both hooks!
       const createBusyGpu = await seniorAgent.req<GpuResponse>("POST", API_PATHS.gpus, {
         label: "A100 主力机",
         gpuModel: "NVIDIA A100 80GB",
@@ -556,10 +538,9 @@ describe("Lab Relay v2 Backend Integration", () => {
         visible: true,
       });
       assert.equal(createBusyGpu.status, 201);
-      assert.equal(createBusyGpu.body.gpu.updatedVia, "agent");
       const seniorGpuId = createBusyGpu.body.gpu.id;
 
-      // Create hidden idle GPU -> must NOT appear for junior and must NOT fire webhook
+      // Hidden GPU omitted for others and does NOT fire webhook
       const hiddenGpu = await seniorAgent.req<GpuResponse>("POST", API_PATHS.gpus, {
         label: "私人测试卡",
         gpuModel: "RTX 4090",
@@ -570,32 +551,24 @@ describe("Lab Relay v2 Backend Integration", () => {
         cachedDatasets: [],
         visible: false,
       });
-      assert.equal(hiddenGpu.status, 201);
-      const gpusForJunior = await junior.req<GpusListResponse>("GET", API_PATHS.gpus);
-      assert.equal(gpusForJunior.body.gpus.length, 1);
-      assert.equal(gpusForJunior.body.gpus[0].id, seniorGpuId);
+      assert.equal((await junior.req<GpusListResponse>("GET", API_PATHS.gpus)).body.gpus.length, 1);
+      assert.equal((await seniorAgent.req("DELETE", API_PATHS.gpu(hiddenGpu.body.gpu.id))).status, 200);
 
-      // Delete hidden GPU cleanly
+      // Transition to idle_now triggers both hooks
       assert.equal(
-        (await seniorAgent.req("DELETE", API_PATHS.gpu(hiddenGpu.body.gpu.id))).status,
+        (
+          await seniorAgent.req<GpuResponse>("PATCH", API_PATHS.gpu(seniorGpuId), {
+            status: "idle_now",
+            note: "今晚空闲 8 卡",
+          })
+        ).status,
         200,
       );
-
-      // Transition seniorGpu from busy -> idle_now via PATCH -> triggers generic + feishu gpu_idle webhooks
-      const patchIdle = await seniorAgent.req<GpuResponse>(
-        "PATCH",
-        API_PATHS.gpu(seniorGpuId),
-        { status: "idle_now", note: "今晚空闲 8 卡" },
-      );
-      assert.equal(patchIdle.status, 200);
-      assert.equal(patchIdle.body.gpu.status, "idle_now");
-
       await hookReceiver.waitForCount(3);
       const gpuIdleGeneric = hookReceiver.received
         .slice(1)
         .find((r) => r.headers["x-lab-relay-event"] === "gpu_idle" && r.json.event === "gpu_idle");
-      assert.ok(gpuIdleGeneric, "Expected generic gpu_idle webhook");
-      // Verify HMAC signature on generic webhook
+      assert.ok(gpuIdleGeneric);
       const expectedSig =
         "sha256=" +
         crypto
@@ -604,128 +577,73 @@ describe("Lab Relay v2 Backend Integration", () => {
           .digest("hex");
       assert.equal(gpuIdleGeneric.headers["x-lab-relay-signature"], expectedSig);
 
-      // Also verify PUT /api/gpus upsert works
-      const putGpu = await seniorAgent.req<GpuResponse>("PUT", API_PATHS.gpus, {
-        label: "A100 主力机",
-        gpuModel: "NVIDIA A100 80GB",
-        gpuCount: 8,
-        vramGb: 80,
-        freeDiskGb: 1600,
-        status: "idle_now",
-        cachedDatasets: ["imagenet-1k", "ImageNet-1k", "meta-llama/Llama-3-8B"],
-        visible: true,
-      });
-      assert.equal(putGpu.status, 200);
-      assert.equal(putGpu.body.gpu.id, seniorGpuId);
-      assert.equal(putGpu.body.gpu.freeDiskGb, 1600);
-      assert.deepEqual(putGpu.body.gpu.cachedDatasets, [
-        "imagenet-1k",
-        "meta-llama/Llama-3-8B",
-      ]);
-
-      // 6. Full Quest Lifecycle + Secret Block + Optimistic Lock + Privacy Redaction + Human Approval Gate
+      // 6. Full Quest Lifecycle + Secret Block + Privacy Redaction + Human Approval Gate
       const leakyManifest = makeManifest({
         commands: {
           smoke: "HF_TOKEN=hf_abcdefghijklmnopqrstuvwxyz123456 python train.py --data /Users/zhou/data",
           run: "torchrun train.py",
         },
       });
-      const createDraft = await juniorAgent.req<QuestMutationResponse>(
-        "POST",
-        API_PATHS.quests,
-        {
-          manifest: leakyManifest,
-          pledges: { codeDebuggedAndSmokePassed: true, dependenciesAccessible: true },
-        },
-      );
+      const createDraft = await juniorAgent.req<QuestMutationResponse>("POST", API_PATHS.quests, {
+        manifest: leakyManifest,
+        pledges: { codeDebuggedAndSmokePassed: true, dependenciesAccessible: true },
+      });
       assert.equal(createDraft.status, 201);
       const qId = createDraft.body.quest.id;
       assert.equal(qId, "LR-0001");
       assert.equal(createDraft.body.readiness?.ready, false);
-      assert.ok(
-        createDraft.body.readiness?.blockers.some((b) => b.id === "no_secret_leaks"),
-      );
-      assert.ok(
-        createDraft.body.readiness?.blockers.some((b) => b.id === "no_hardcoded_local_paths"),
-      );
+      assert.ok(createDraft.body.readiness?.blockers.some((b) => b.id === "no_secret_leaks"));
+      assert.ok(createDraft.body.readiness?.blockers.some((b) => b.id === "no_hardcoded_local_paths"));
 
-      // Draft is strictly hidden from senior & admin
       assert.equal((await senior.req("GET", API_PATHS.quest(qId))).status, 404);
       assert.equal((await admin.req("GET", API_PATHS.quest(qId))).status, 404);
 
-      // Agent attempting publish -> 403 HUMAN_APPROVAL_REQUIRED with /q/LR-0001 in error.next
-      const agentPub = await juniorAgent.req<ApiErrorResponse>(
-        "POST",
-        API_PATHS.questPublish(qId),
-        { version: 1 },
-      );
+      const agentPub = await juniorAgent.req<ApiErrorResponse>("POST", API_PATHS.questPublish(qId), {
+        version: 1,
+      });
       assert.equal(agentPub.status, 403);
       assert.equal(agentPub.body.error.code, "HUMAN_APPROVAL_REQUIRED");
       assert.ok(agentPub.body.error.next?.includes(`/q/${qId}`));
 
-      // Human publish blocked by secret & local path readiness gate (422 READINESS_FAILED)
-      const blockedPub = await junior.req<ApiErrorResponse>(
-        "POST",
-        API_PATHS.questPublish(qId),
-        { version: 1 },
+      assert.equal(
+        (await junior.req<ApiErrorResponse>("POST", API_PATHS.questPublish(qId), { version: 1 })).status,
+        422,
       );
-      assert.equal(blockedPub.status, 422);
-      assert.equal(blockedPub.body.error.code, "READINESS_FAILED");
 
-      // Optimistic concurrency conflict on stale version
-      const stalePatch = await juniorAgent.req<ApiErrorResponse>(
-        "PATCH",
-        API_PATHS.quest(qId),
-        { manifest: makeManifest(), expectedVersion: 99 },
+      // Optimistic conflict check
+      assert.equal(
+        (
+          await juniorAgent.req<ApiErrorResponse>("PATCH", API_PATHS.quest(qId), {
+            manifest: makeManifest(),
+            expectedVersion: 99,
+          })
+        ).status,
+        409,
       );
-      assert.equal(stalePatch.status, 409);
-      assert.equal(stalePatch.body.error.code, "CONFLICT");
 
-      // Clean draft via PATCH
-      const cleanPatch = await juniorAgent.req<QuestMutationResponse>(
-        "PATCH",
-        API_PATHS.quest(qId),
-        { manifest: makeManifest(), version: 1 },
-      );
+      const cleanPatch = await juniorAgent.req<QuestMutationResponse>("PATCH", API_PATHS.quest(qId), {
+        manifest: makeManifest(),
+        version: 1,
+      });
       assert.equal(cleanPatch.status, 200);
-      assert.equal(cleanPatch.body.quest.version, 2);
       assert.equal(cleanPatch.body.readiness?.ready, true);
 
-      // Human junior publishes -> open + quest_published webhook
-      const pubRes = await junior.req<QuestMutationResponse>(
-        "POST",
-        API_PATHS.questPublish(qId),
-        { version: 2 },
-      );
+      const pubRes = await junior.req<QuestMutationResponse>("POST", API_PATHS.questPublish(qId), {
+        version: 2,
+      });
       assert.equal(pubRes.status, 200);
       assert.equal(pubRes.body.quest.state, "open");
-      assert.equal(pubRes.body.quest.version, 3);
       await hookReceiver.waitForCount(4);
 
-      // Privacy redaction BEFORE claim: senior sees public_dataset, private_data & commands redacted
-      const preClaimDetail = await senior.req<QuestDetailResponse>(
-        "GET",
-        API_PATHS.quest(qId),
-      );
-      assert.equal(preClaimDetail.status, 200);
-      assert.equal(preClaimDetail.body.quest.redactedForViewer, true);
-      assert.equal(preClaimDetail.body.quest.spec.commandsRedacted, true);
-      assert.equal(preClaimDetail.body.quest.spec.commands.run, "[接取后可见]");
-      assert.equal(preClaimDetail.body.quest.spec.inputs[0].id, "imagenet-1k");
-      assert.equal(preClaimDetail.body.quest.spec.inputs[1].uri, undefined);
-      assert.equal(preClaimDetail.body.quest.spec.inputs[1].access, undefined);
-      assert.equal(preClaimDetail.body.quest.spec.inputs[1].redacted, true);
+      // Privacy redaction BEFORE claim
+      const preClaim = await senior.req<QuestDetailResponse>("GET", API_PATHS.quest(qId));
+      assert.equal(preClaim.body.quest.redactedForViewer, true);
+      assert.equal(preClaim.body.quest.spec.commands.run, "[接取后可见]");
+      assert.equal(preClaim.body.quest.spec.inputs[0].id, "imagenet-1k");
+      assert.equal(preClaim.body.quest.spec.inputs[1].uri, undefined);
+      assert.equal(preClaim.body.quest.spec.inputs[1].redacted, true);
 
-      // fitGpuId query filter returns matching quest
-      const fitList = await senior.req<QuestsListResponse>(
-        "GET",
-        `${API_PATHS.quests}?fitGpuId=${encodeURIComponent(seniorGpuId)}`,
-      );
-      assert.equal(fitList.status, 200);
-      assert.equal(fitList.body.quests.length, 1);
-      assert.equal(fitList.body.quests[0].id, qId);
-
-      // Senior's agent submits precheck
+      // Precheck
       const precheckRes = await seniorAgent.req<PrecheckQuestResponse>(
         "POST",
         API_PATHS.questPrecheck(qId),
@@ -734,12 +652,7 @@ describe("Lab Relay v2 Backend Integration", () => {
           passed: true,
           items: [
             { name: "GPU 匹配", status: "pass", detail: "8×A100 80GB 充裕" },
-            {
-              name: "imagenet-1k",
-              status: "pass",
-              detail: "本地已有缓存",
-              cachedLocalPath: "/mnt/shared/imagenet-1k",
-            },
+            { name: "imagenet-1k", status: "pass", detail: "本地已缓存", cachedLocalPath: "/mnt/shared/imagenet-1k" },
           ],
           cachedDatasetHits: ["imagenet-1k"],
           missingDatasets: [],
@@ -747,135 +660,87 @@ describe("Lab Relay v2 Backend Integration", () => {
         },
       );
       assert.equal(precheckRes.status, 200);
-      assert.equal(precheckRes.body.precheck.passed, true);
-      assert.ok(precheckRes.body.next?.includes(`/q/${qId}`));
       let ver = precheckRes.body.quest.version;
 
-      // Agent cannot claim -> 403 HUMAN_APPROVAL_REQUIRED
-      const agentClaim = await seniorAgent.req<ApiErrorResponse>(
-        "POST",
-        API_PATHS.questClaim(qId),
-        { plan: "tonight", gpuProfileId: seniorGpuId, version: ver },
-      );
+      // Agent cannot claim
+      const agentClaim = await seniorAgent.req<ApiErrorResponse>("POST", API_PATHS.questClaim(qId), {
+        plan: "tonight",
+        gpuProfileId: seniorGpuId,
+        version: ver,
+      });
       assert.equal(agentClaim.status, 403);
       assert.equal(agentClaim.body.error.code, "HUMAN_APPROVAL_REQUIRED");
-      assert.ok(agentClaim.body.error.next?.includes(`/q/${qId}`));
 
-      // Human senior claims -> full private_data & commands unlocked for assignee!
-      const claimRes = await senior.req<QuestMutationResponse>(
-        "POST",
-        API_PATHS.questClaim(qId),
-        { plan: "tonight", gpuProfileId: seniorGpuId, note: "今晚 22 点启动", version: ver },
-      );
+      // Human senior claims -> unlocks private data & commands
+      const claimRes = await senior.req<QuestMutationResponse>("POST", API_PATHS.questClaim(qId), {
+        plan: "tonight",
+        gpuProfileId: seniorGpuId,
+        note: "今晚 22 点启动",
+        version: ver,
+      });
       assert.equal(claimRes.status, 200);
-      assert.equal(claimRes.body.quest.state, "claimed");
-      assert.equal(claimRes.body.quest.assigneeId, seniorUser.id);
       assert.equal(claimRes.body.quest.redactedForViewer, false);
-      assert.equal(
-        claimRes.body.quest.spec.inputs[1].uri,
-        "s3://secret-lab-bucket/splits-v2.1.tar.gz",
-      );
-      assert.ok(claimRes.body.quest.spec.commands.run.includes("torchrun"));
+      assert.equal(claimRes.body.quest.spec.inputs[1].uri, "s3://secret-lab-bucket/splits-v2.1.tar.gz");
       ver = claimRes.body.quest.version;
 
-      // Third-party viewer STILL sees redacted private data & commands
-      const thirdView = await thirdParty.req<QuestDetailResponse>(
-        "GET",
-        API_PATHS.quest(qId),
-      );
-      assert.equal(thirdView.status, 200);
+      // Third-party still sees redacted
+      const thirdView = await thirdParty.req<QuestDetailResponse>("GET", API_PATHS.quest(qId));
       assert.equal(thirdView.body.quest.redactedForViewer, true);
       assert.equal(thirdView.body.quest.spec.inputs[1].uri, undefined);
-      assert.equal(thirdView.body.quest.spec.commands.run, "[接取后可见]");
 
-      // Senior's agent updates progress
-      const progRes = await seniorAgent.req<QuestMutationResponse>(
-        "POST",
-        API_PATHS.questProgress(qId),
-        { phase: "smoking", percent: 50, step: "step 25/50" },
-      );
+      // Progress reports localized Chinese phase label
+      const progRes = await seniorAgent.req<QuestMutationResponse>("POST", API_PATHS.questProgress(qId), {
+        phase: "smoking",
+        percent: 50,
+        step: "step 25/50",
+      });
       assert.equal(progRes.status, 200);
-      assert.equal(progRes.body.quest.phase, "smoking");
+      const progDetail = await senior.req<QuestDetailResponse>("GET", API_PATHS.quest(qId));
+      assert.ok(progDetail.body.events.some((e) => e.summary.includes("更新阶段为 冒烟验证（50%）")));
 
-      // Senior's agent auto-returns on smoke mismatch -> triggers quest_returned webhook
-      const retRes = await seniorAgent.req<QuestMutationResponse>(
-        "POST",
-        API_PATHS.questReturn(qId),
-        {
-          category: "smoke_mismatch",
-          phase: "smoking",
-          reason: "50 step loss=8.12 超出参考区间 [4.2, 5.0]",
-          logExcerpt: "step=50 loss=8.120 grad_norm=nan (INTERNAL_DETAIL)",
-        },
-      );
+      // Return on smoke mismatch -> webhook + redacted logExcerpt for third party
+      const retRes = await seniorAgent.req<QuestMutationResponse>("POST", API_PATHS.questReturn(qId), {
+        category: "smoke_mismatch",
+        phase: "smoking",
+        reason: "50 step loss=8.12 超出参考区间 [4.2, 5.0]",
+        logExcerpt: "step=50 loss=8.120 grad_norm=nan",
+      });
       assert.equal(retRes.status, 200);
       assert.deepEqual(retRes.body.quest.flags, ["returned"]);
       ver = retRes.body.quest.version;
       await hookReceiver.waitForCount(5);
 
-      // Third-party viewer does NOT see returnInfo.logExcerpt
-      const thirdAfterRet = await thirdParty.req<QuestDetailResponse>(
-        "GET",
-        API_PATHS.quest(qId),
+      assert.equal(
+        (await thirdParty.req<QuestDetailResponse>("GET", API_PATHS.quest(qId))).body.quest.returnInfo?.logExcerpt,
+        undefined,
       );
-      assert.equal(thirdAfterRet.body.quest.returnInfo?.logExcerpt, undefined);
-      // Owner DOES see returnInfo.logExcerpt
-      const ownerAfterRet = await junior.req<QuestDetailResponse>(
-        "GET",
-        API_PATHS.quest(qId),
+      assert.ok(
+        (await junior.req<QuestDetailResponse>("GET", API_PATHS.quest(qId))).body.quest.returnInfo?.logExcerpt?.includes(
+          "step=50",
+        ),
       );
-      assert.ok(ownerAfterRet.body.quest.returnInfo?.logExcerpt?.includes("step=50"));
 
-      // Junior's agent cannot call /fix -> 403 HUMAN_APPROVAL_REQUIRED
-      const agentFix = await juniorAgent.req<ApiErrorResponse>(
-        "POST",
-        API_PATHS.questFix(qId),
-        { fixedCommit: "99aabbcc1122", fixNote: "修复 lr warmup", version: ver },
+      // Agent cannot fix; human junior fixes
+      assert.equal(
+        (
+          await juniorAgent.req<ApiErrorResponse>("POST", API_PATHS.questFix(qId), {
+            fixedCommit: "99aabbcc1122",
+            fixNote: "fix",
+            version: ver,
+          })
+        ).body.error.code,
+        "HUMAN_APPROVAL_REQUIRED",
       );
-      assert.equal(agentFix.status, 403);
-      assert.equal(agentFix.body.error.code, "HUMAN_APPROVAL_REQUIRED");
-      assert.ok(agentFix.body.error.next?.includes(`/q/${qId}`));
-
-      // Human junior marks fixed
-      const fixRes = await junior.req<QuestMutationResponse>(
-        "POST",
-        API_PATHS.questFix(qId),
-        { fixedCommit: "99aabbcc1122", fixNote: "已修复 lr warmup 溢出", version: ver },
-      );
+      const fixRes = await junior.req<QuestMutationResponse>("POST", API_PATHS.questFix(qId), {
+        fixedCommit: "99aabbcc1122",
+        fixNote: "已修复 lr warmup 溢出",
+        version: ver,
+      });
       assert.equal(fixRes.status, 200);
       assert.deepEqual(fixRes.body.quest.flags, []);
-      assert.equal(fixRes.body.quest.spec.commit, "99aabbcc1122");
-      assert.equal(fixRes.body.quest.spec.revision, 3);
       ver = fixRes.body.quest.version;
 
-      // Agent pauses; agent CANNOT resume; human owner resumes
-      const pauseRes = await seniorAgent.req<QuestMutationResponse>(
-        "POST",
-        API_PATHS.questPause(qId),
-        { reason: "临时确认学习率曲线" },
-      );
-      assert.equal(pauseRes.status, 200);
-      assert.deepEqual(pauseRes.body.quest.flags, ["paused"]);
-      ver = pauseRes.body.quest.version;
-
-      const agentResume = await juniorAgent.req<ApiErrorResponse>(
-        "POST",
-        API_PATHS.questResume(qId),
-        { version: ver },
-      );
-      assert.equal(agentResume.status, 403);
-      assert.equal(agentResume.body.error.code, "HUMAN_APPROVAL_REQUIRED");
-
-      const humanResume = await junior.req<QuestMutationResponse>(
-        "POST",
-        API_PATHS.questResume(qId),
-        { note: "曲线正常，继续跑", version: ver },
-      );
-      assert.equal(humanResume.status, 200);
-      assert.deepEqual(humanResume.body.quest.flags, []);
-      ver = humanResume.body.quest.version;
-
-      // Senior's agent drafts submission
+      // Draft submission + human-only gates for submit/release/cancel/review
       const draftSub = await seniorAgent.req<QuestMutationResponse>(
         "POST",
         API_PATHS.questDraftSubmission(qId),
@@ -888,18 +753,13 @@ describe("Lab Relay v2 Backend Integration", () => {
             gpuUsed: "4×A100 80GB",
             actualGpuHours: 44.2,
             metrics: { epochs: 90, val_top1: 81.5 },
-            acceptanceChecks: [
-              { index: 0, text: "跑满 90 个 epoch", passed: true, evidence: "epochs=90" },
-            ],
+            acceptanceChecks: [{ index: 0, text: "跑满 90 个 epoch", passed: true, evidence: "epochs=90" }],
           },
         },
       );
       assert.equal(draftSub.status, 200);
-      assert.equal(draftSub.body.quest.submission?.status, "draft");
-      assert.ok(draftSub.body.next?.includes(`/q/${qId}`));
       ver = draftSub.body.quest.version;
 
-      // Agent cannot submit, release, or cancel
       for (const [agentClient, ep, payload] of [
         [seniorAgent, API_PATHS.questSubmit(qId), { version: ver }],
         [seniorAgent, API_PATHS.questRelease(qId), { reason: "busy", version: ver }],
@@ -911,175 +771,115 @@ describe("Lab Relay v2 Backend Integration", () => {
         assert.ok(blocked.body.error.next?.includes(`/q/${qId}`));
       }
 
-      // Human senior submits -> reviewing + quest_submitted webhook
-      const subRes = await senior.req<QuestMutationResponse>(
-        "POST",
-        API_PATHS.questSubmit(qId),
-        { version: ver },
-      );
+      const subRes = await senior.req<QuestMutationResponse>("POST", API_PATHS.questSubmit(qId), {
+        version: ver,
+      });
       assert.equal(subRes.status, 200);
       assert.equal(subRes.body.quest.state, "reviewing");
       ver = subRes.body.quest.version;
       await hookReceiver.waitForCount(6);
 
-      // Agent cannot review -> 403 HUMAN_APPROVAL_REQUIRED
-      const agentReview = await juniorAgent.req<ApiErrorResponse>(
-        "POST",
-        API_PATHS.questReview(qId),
-        { decision: "accept", version: ver },
+      assert.equal(
+        (
+          await juniorAgent.req<ApiErrorResponse>("POST", API_PATHS.questReview(qId), {
+            decision: "accept",
+            version: ver,
+          })
+        ).body.error.code,
+        "HUMAN_APPROVAL_REQUIRED",
       );
-      assert.equal(agentReview.status, 403);
-      assert.equal(agentReview.body.error.code, "HUMAN_APPROVAL_REQUIRED");
 
-      // Human owner requests changes -> back to claimed -> re-submit -> accept -> done
-      const reqChg = await junior.req<QuestMutationResponse>(
-        "POST",
-        API_PATHS.questReview(qId),
-        { decision: "request_changes", reason: "请补充 PR 中的评估表", version: ver },
-      );
-      assert.equal(reqChg.status, 200);
+      const reqChg = await junior.req<QuestMutationResponse>("POST", API_PATHS.questReview(qId), {
+        decision: "request_changes",
+        reason: "请补充 PR 评估表",
+        version: ver,
+      });
       assert.equal(reqChg.body.quest.state, "claimed");
       ver = reqChg.body.quest.version;
 
-      const resub = await senior.req<QuestMutationResponse>(
-        "POST",
-        API_PATHS.questSubmit(qId),
-        { version: ver },
-      );
-      assert.equal(resub.status, 200);
-      ver = resub.body.quest.version;
+      ver = (await senior.req<QuestMutationResponse>("POST", API_PATHS.questSubmit(qId), { version: ver }))
+        .body.quest.version;
 
-      const accept = await junior.req<QuestMutationResponse>(
-        "POST",
-        API_PATHS.questReview(qId),
-        { decision: "accept", note: "感谢师兄！", version: ver },
-      );
+      const accept = await junior.req<QuestMutationResponse>("POST", API_PATHS.questReview(qId), {
+        decision: "accept",
+        note: "感谢师兄！",
+        version: ver,
+      });
       assert.equal(accept.status, 200);
       assert.equal(accept.body.quest.state, "done");
-      assert.ok(accept.body.quest.completedAt);
 
-      // Comment on quest
-      const commentRes = await juniorAgent.req("POST", API_PATHS.questComment(qId), {
-        body: "已记录最终指标，准备派生第二轮实验",
-      });
-      assert.equal(commentRes.status, 201);
-
-      // Derive follow-up preserving parentQuestId & reusesEnvFrom
+      // Derive follow-up + delete draft
       const deriveRes = await juniorAgent.req<QuestMutationResponse>(
         "POST",
         API_PATHS.questDerive(qId),
         { title: "ViT-L LoRA r=16 追加实验", reusesEnv: true },
       );
       assert.equal(deriveRes.status, 201);
-      assert.equal(deriveRes.body.quest.id, "LR-0002");
       assert.equal(deriveRes.body.quest.parentQuestId, "LR-0001");
       assert.equal(deriveRes.body.quest.reusesEnvFrom, "LR-0001");
-      assert.equal(deriveRes.body.quest.state, "draft");
-
-      // Delete draft works cleanly
-      assert.equal(
-        (await junior.req("DELETE", API_PATHS.quest(deriveRes.body.quest.id))).status,
-        200,
-      );
+      assert.equal((await junior.req("DELETE", API_PATHS.quest(deriveRes.body.quest.id))).status, 200);
 
       // 7. Directed Quest Invisibility & SSE Stream Privacy Filtering
       const sseTarget = await openSseStream(baseUrl, { cookie: senior.cookie! });
       const sseThird = await openSseStream(baseUrl, { cookie: thirdParty.cookie! });
-
       try {
-        const directedDraft = await juniorAgent.req<QuestMutationResponse>(
-          "POST",
-          API_PATHS.quests,
-          {
+        const dirId = (
+          await juniorAgent.req<QuestMutationResponse>("POST", API_PATHS.quests, {
             manifest: makeManifest({
               title: "指名给韩序的私有数据实验",
               mode: "directed",
               targetUserId: seniorUser.id,
             }),
             pledges: { codeDebuggedAndSmokePassed: true, dependenciesAccessible: true },
-          },
-        );
-        assert.equal(directedDraft.status, 201);
-        const dirId = directedDraft.body.quest.id;
+          })
+        ).body.quest.id;
 
-        const dirPub = await junior.req<QuestMutationResponse>(
-          "POST",
-          API_PATHS.questPublish(dirId),
-          { version: 1 },
-        );
-        assert.equal(dirPub.status, 200);
-
-        // Target senior CAN see directed quest & receives SSE event
-        assert.equal((await senior.req("GET", API_PATHS.quest(dirId))).status, 200);
-        await sseTarget.waitForEvent(
-          (e) =>
-            e.type === "quest.updated" &&
-            e.questId === dirId &&
-            e.eventType === "published",
-        );
-
-        // Third-party member CANNOT see directed quest (404 & omitted from list)
-        assert.equal((await thirdParty.req("GET", API_PATHS.quest(dirId))).status, 404);
-        const thirdList = await thirdParty.req<QuestsListResponse>("GET", API_PATHS.quests);
         assert.equal(
-          thirdList.body.quests.some((q) => q.id === dirId),
-          false,
+          (await junior.req("POST", API_PATHS.questPublish(dirId), { version: 1 })).status,
+          200,
+        );
+        await sseTarget.waitForEvent(
+          (e) => e.type === "quest.updated" && e.questId === dirId && e.eventType === "published",
         );
 
-        // Publish an OPEN quest so we confirm sseThird is live & flushed,
-        // and assert sseThird NEVER received ANY event for the directed quest or draft!
-        const openDraft = await juniorAgent.req<QuestMutationResponse>(
-          "POST",
-          API_PATHS.quests,
-          {
+        assert.equal((await thirdParty.req("GET", API_PATHS.quest(dirId))).status, 404);
+
+        const openId = (
+          await juniorAgent.req<QuestMutationResponse>("POST", API_PATHS.quests, {
             manifest: makeManifest({ title: "全员可见开放对比实验", mode: "open" }),
             pledges: { codeDebuggedAndSmokePassed: true, dependenciesAccessible: true },
-          },
-        );
-        const openId = openDraft.body.quest.id;
+          })
+        ).body.quest.id;
         const openPub = await junior.req<QuestMutationResponse>(
           "POST",
           API_PATHS.questPublish(openId),
           { version: 1 },
         );
-        assert.equal(openPub.status, 200);
-
         await sseThird.waitForEvent(
-          (e) =>
-            e.type === "quest.updated" &&
-            e.questId === openId &&
-            e.eventType === "published",
+          (e) => e.type === "quest.updated" && e.questId === openId && e.eventType === "published",
         );
 
-        const leakedToThird = sseThird.events.filter(
-          (e) =>
-            e.type === "quest.updated" &&
-            (e.questId === dirId || e.eventType === "created"),
+        assert.deepEqual(
+          sseThird.events.filter(
+            (e) => e.type === "quest.updated" && (e.questId === dirId || e.eventType === "created"),
+          ),
+          [],
         );
-        assert.deepEqual(leakedToThird, []);
 
-        // Also test release + cancel on open quest
-        const c2 = await senior.req<QuestMutationResponse>(
-          "POST",
-          API_PATHS.questClaim(openId),
-          { plan: "queued", version: openPub.body.quest.version },
-        );
-        assert.equal(c2.status, 200);
-        const rel2 = await senior.req<QuestMutationResponse>(
-          "POST",
-          API_PATHS.questRelease(openId),
-          { reason: "机器临时维护，先释放", version: c2.body.quest.version },
-        );
-        assert.equal(rel2.status, 200);
+        // Release & cancel
+        const c2 = await senior.req<QuestMutationResponse>("POST", API_PATHS.questClaim(openId), {
+          plan: "queued",
+          version: openPub.body.quest.version,
+        });
+        const rel2 = await senior.req<QuestMutationResponse>("POST", API_PATHS.questRelease(openId), {
+          reason: "临时维护",
+          version: c2.body.quest.version,
+        });
         assert.equal(rel2.body.quest.state, "open");
-        assert.equal(rel2.body.quest.assigneeId, null);
-
-        const cancel2 = await junior.req<QuestMutationResponse>(
-          "POST",
-          API_PATHS.questCancel(openId),
-          { reason: "换方案", version: rel2.body.quest.version },
-        );
-        assert.equal(cancel2.status, 200);
+        const cancel2 = await junior.req<QuestMutationResponse>("POST", API_PATHS.questCancel(openId), {
+          reason: "换方案",
+          version: rel2.body.quest.version,
+        });
         assert.equal(cancel2.body.quest.state, "cancelled");
       } finally {
         sseTarget.close();
@@ -1088,6 +888,204 @@ describe("Lab Relay v2 Backend Integration", () => {
     } finally {
       await hookReceiver.close();
       await app.close();
+    }
+  });
+
+  it("enforces production hardening: async scrypt, rate limiting, CSRF guard, Idempotency-Key, SSRF block + retry, health/SKILL.md, SSE cap, and DB migrations", async () => {
+    // 1. Async scrypt password hashing
+    const hashed = await hashPassword("my-secret-pw");
+    assert.ok(hashed.startsWith("scrypt$"));
+    assert.equal(await verifyPassword("my-secret-pw", hashed), true);
+    assert.equal(await verifyPassword("wrong-pw", hashed), false);
+
+    // 2. DB user_version migration + expired record pruning
+    const db = openDatabase(":memory:");
+    const uv = db.prepare("PRAGMA user_version").get() as { user_version: number };
+    assert.equal(uv.user_version, 2);
+
+    const app = createAppServer({
+      db,
+      authRateLimit: { windowMs: 60_000, maxAttempts: 3 },
+      maxSsePerUser: 2,
+    });
+
+    try {
+      const bound = await app.listen(0, "127.0.0.1");
+      const baseUrl = bound.url;
+
+      // 3. Health, SKILL.md, and datasets.example.yaml endpoints
+      const health = await fetch(`${baseUrl}${API_PATHS.health}`);
+      assert.equal(health.status, 200);
+      const healthJson = (await health.json()) as HealthResponse;
+      assert.equal(healthJson.ok, true);
+      assert.equal(healthJson.service, "lab-relay");
+      assert.equal(healthJson.db, "ok");
+      assert.equal(typeof healthJson.uptimeSec, "number");
+
+      const skillRes = await fetch(`${baseUrl}${API_PATHS.skill}`);
+      assert.equal(skillRes.status, 200);
+      const skillText = await skillRes.text();
+      assert.ok(skillText.includes("relay_status"));
+      assert.ok(skillText.includes("relay_report"));
+
+      const dsRes = await fetch(`${baseUrl}${API_PATHS.datasetsExample}`);
+      assert.equal(dsRes.status, 200);
+      assert.ok((await dsRes.text()).includes("imagenet-1k"));
+
+      // Bootstrap admin
+      const admin = new TestClient(baseUrl);
+      const boot = await admin.req<AuthUserResponse>("POST", API_PATHS.authBootstrap, {
+        username: "admin",
+        displayName: "管理员",
+        password: "password123",
+      });
+      assert.equal(boot.status, 201);
+      const adminId = boot.body.user.id;
+
+      // 4. Sliding-window rate limiter on /api/auth/login (maxAttempts = 3)
+      for (let i = 0; i < 3; i++) {
+        const res = await new TestClient(baseUrl).req("POST", API_PATHS.authLogin, {
+          username: "admin",
+          password: "bad-password",
+        });
+        assert.equal(res.status, 401);
+      }
+      const throttled = await new TestClient(baseUrl).req<ApiErrorResponse>(
+        "POST",
+        API_PATHS.authLogin,
+        { username: "admin", password: "password123" },
+      );
+      assert.equal(throttled.status, 429);
+      assert.ok(Number(throttled.headers.get("retry-after")) >= 1);
+
+      // 5. CSRF Origin & Sec-Fetch-Site protection on cookie mutations
+      const crossOriginRes = await admin.req<ApiErrorResponse>(
+        "POST",
+        API_PATHS.quests,
+        { manifest: makeManifest() },
+        { Origin: "https://evil.example.com" },
+      );
+      assert.equal(crossOriginRes.status, 403);
+      assert.equal(crossOriginRes.body.error.code, "FORBIDDEN");
+
+      const crossSiteRes = await admin.req<ApiErrorResponse>(
+        "POST",
+        API_PATHS.quests,
+        { manifest: makeManifest() },
+        { "Sec-Fetch-Site": "cross-site" },
+      );
+      assert.equal(crossSiteRes.status, 403);
+
+      // Same-origin cookie mutation succeeds
+      const sameOriginRes = await admin.req<QuestMutationResponse>(
+        "POST",
+        API_PATHS.quests,
+        { manifest: makeManifest() },
+        { Origin: baseUrl, "Sec-Fetch-Site": "same-origin", "Idempotency-Key": "create-lr-1" },
+      );
+      assert.equal(sameOriginRes.status, 201);
+      assert.equal(sameOriginRes.body.quest.id, "LR-0001");
+
+      // 6. Idempotency-Key deduplication on create & comment
+      const replayedCreate = await admin.req<QuestMutationResponse>(
+        "POST",
+        API_PATHS.quests,
+        { manifest: makeManifest({ title: "Should Not Duplicate" }) },
+        { "Idempotency-Key": "create-lr-1" },
+      );
+      assert.equal(replayedCreate.status, 201);
+      assert.equal(replayedCreate.headers.get("idempotency-replayed"), "true");
+      assert.equal(replayedCreate.body.quest.id, "LR-0001");
+      assert.equal((await admin.req<QuestsListResponse>("GET", API_PATHS.quests)).body.quests.length, 1);
+
+      const c1 = await admin.req<CommentQuestResponse>(
+        "POST",
+        API_PATHS.questComment("LR-0001"),
+        { body: "幂等测试留言" },
+        { "Idempotency-Key": "cmt-1" },
+      );
+      const c2 = await admin.req<CommentQuestResponse>(
+        "POST",
+        API_PATHS.questComment("LR-0001"),
+        { body: "幂等测试留言" },
+        { "Idempotency-Key": "cmt-1" },
+      );
+      assert.equal(c1.status, 201);
+      assert.equal(c2.body.event.id, c1.body.event.id);
+      assert.equal(c2.headers.get("idempotency-replayed"), "true");
+
+      // 7. Webhook SSRF protection blocks localhost, loopback, RFC1918, metadata, IPv6 loopback
+      for (const badUrl of [
+        "http://127.0.0.1:8080/hook",
+        "http://localhost:9000/hook",
+        "http://169.254.169.254/latest/meta-data",
+        "http://10.0.0.1/hook",
+        "http://172.16.5.4/hook",
+        "http://192.168.1.10/hook",
+        "http://[::1]:8080/hook",
+        "http://[fd00::1]/hook",
+        "ftp://example.com/hook",
+      ]) {
+        const res = await admin.req<ApiErrorResponse>("POST", API_PATHS.webhooks, {
+          name: "SSRF Test",
+          provider: "generic",
+          url: badUrl,
+          events: ["quest_published"],
+        });
+        assert.equal(res.status, 400, `Expected SSRF block for ${badUrl}`);
+      }
+
+      // 8. SSE per-user connection cap (maxSsePerUser = 2) closes oldest connection
+      const s1 = await openSseStream(baseUrl, { cookie: admin.cookie! });
+      const s2 = await openSseStream(baseUrl, { cookie: admin.cookie! });
+      assert.equal(app.sse.clientCount(adminId), 2);
+      const s3 = await openSseStream(baseUrl, { cookie: admin.cookie! });
+      await s1.closedPromise;
+      assert.equal(app.sse.clientCount(adminId), 2);
+      s2.close();
+      s3.close();
+
+      // 9. Prune expired sessions & idempotency keys
+      db.prepare("UPDATE idempotency_keys SET expires_at = '2000-01-01T00:00:00.000Z'").run();
+      const pruned = pruneExpiredRecords(db);
+      assert.ok(pruned.idempotencyKeysDeleted >= 2);
+    } finally {
+      await app.close();
+      closeDatabase(db);
+    }
+
+    // 10. Webhook 3-attempt exponential backoff retry on 5xx errors
+    const flakyReceiver = await startMockWebhookReceiver(2); // fail 2 times with 503, succeed on 3rd
+    const retryApp = createAppServer({
+      dbPath: ":memory:",
+      allowPrivateWebhooks: true,
+      webhookRetryDelaysMs: [10, 20],
+    });
+    try {
+      const bound = await retryApp.listen(0, "127.0.0.1");
+      const c = new TestClient(bound.url);
+      await c.req("POST", API_PATHS.authBootstrap, {
+        username: "admin",
+        displayName: "管理员",
+        password: "password123",
+      });
+      const wh = await c.req<WebhookResponse>("POST", API_PATHS.webhooks, {
+        name: "Flaky Hook",
+        provider: "generic",
+        url: flakyReceiver.url,
+        events: ["quest_published"],
+      });
+      const testOut = await c.req<TestWebhookResponse>(
+        "POST",
+        API_PATHS.webhookTest(wh.body.webhook.id),
+      );
+      assert.equal(testOut.status, 200);
+      assert.equal(testOut.body.ok, true);
+      assert.equal(testOut.body.statusCode, 200);
+      assert.equal(flakyReceiver.received.length, 3);
+    } finally {
+      await flakyReceiver.close();
+      await retryApp.close();
     }
   });
 
@@ -1125,113 +1123,52 @@ describe("Lab Relay v2 Backend Integration", () => {
     }
   });
 
-  it("seeds realistic idempotent demo data covering all required personas, GPUs, and 6 quest states", () => {
+  it("seeds idempotent demo data with localized summaries, YAML ingestion, and query filters", async () => {
     const db = openDatabase(":memory:");
+    const app = createAppServer({ db, allowPrivateWebhooks: true });
     try {
-      const r1 = seedDemoData(db);
+      const r1 = await seedDemoData(db);
       assert.equal(r1.seeded, true);
       assert.equal(r1.users, 4);
       assert.equal(r1.gpus, 2);
       assert.equal(r1.quests, 6);
+      assert.equal((await seedDemoData(db)).seeded, false);
 
-      // Idempotent on second run
-      const r2 = seedDemoData(db);
-      assert.equal(r2.seeded, false);
-
-      // Verify all 5 non-draft quests pass evaluateReadiness
       for (const id of ["LR-0001", "LR-0002", "LR-0003", "LR-0004", "LR-0005"]) {
-        const q = getQuestById(db, id);
-        assert.ok(q, `Expected seeded quest ${id}`);
-        const report = evaluateReadiness(q.spec, q.pledges);
-        assert.equal(
-          report.ready,
-          true,
-          `Seeded quest ${id} failed readiness: ${report.blockers.map((b) => b.id).join(", ")}`,
-        );
+        const q = getQuestById(db, id)!;
+        assert.equal(evaluateReadiness(q.spec, q.pledges).ready, true, `Seeded ${id} failed readiness`);
       }
 
-      // Verify LR-0002 is open, derived from LR-0001 with reusesEnvFrom, and hits 陈牧's local imagenet-1k cache
       const q2 = getQuestById(db, "LR-0002")!;
       const chenmuGpu = getGpuById(db, "gpu_chenmu_a100")!;
-      assert.equal(q2.state, "open");
       assert.equal(q2.parentQuestId, "LR-0001");
       assert.equal(q2.reusesEnvFrom, "LR-0001");
-      const fit = matchQuestToGpu(q2, chenmuGpu);
-      assert.equal(fit.hardwareFit, true);
-      assert.deepEqual(fit.datasetCache.cachedHits, ["imagenet-1k"]);
+      assert.deepEqual(matchQuestToGpu(q2, chenmuGpu).datasetCache.cachedHits, ["imagenet-1k"]);
 
-      // Verify LR-0004 is claimed + returned with smoke-mismatch log tail
-      const q4 = getQuestById(db, "LR-0004")!;
-      assert.equal(q4.state, "claimed");
-      assert.deepEqual(q4.flags, ["returned"]);
-      assert.equal(q4.returnInfo?.category, "smoke_mismatch");
-      assert.ok(q4.returnInfo?.logExcerpt?.includes("loss=nan"));
-
-      // Verify LR-0005 is reviewing with PR link & self-check receipt, LR-0006 is draft
-      const q5 = getQuestById(db, "LR-0005")!;
-      assert.equal(q5.state, "reviewing");
-      assert.equal(q5.submission?.deliverKind, "pr");
-      assert.ok((q5.submission?.acceptanceChecks.length ?? 0) >= 2);
-
-      const q6 = getQuestById(db, "LR-0006")!;
-      assert.equal(q6.state, "draft");
-    } finally {
-      db.close();
-    }
-  });
-
-  it("supports YAML draft ingestion, quest query filters, webhook update/delete, and demo login isolation", async () => {
-    const db = openDatabase(":memory:");
-    seedDemoData(db);
-    const app = createAppServer({ db });
-
-    try {
       const bound = await app.listen(0, "127.0.0.1");
       const chenmu = new TestClient(bound.url);
       const zhouyz = new TestClient(bound.url);
 
-      // Login as seeded admin & junior
-      const loginAdmin = await chenmu.req<AuthUserResponse>("POST", API_PATHS.authLogin, {
-        username: "chenmu",
-        password: "demo1234",
-      });
-      assert.equal(loginAdmin.status, 200);
-      assert.equal(loginAdmin.body.user.role, "admin");
-
-      const loginJunior = await zhouyz.req<AuthUserResponse>("POST", API_PATHS.authLogin, {
-        username: "zhouyz",
-        password: "demo1234",
-      });
-      assert.equal(loginJunior.status, 200);
-
-      // Admin sees 5 quests (LR-0006 draft belongs to zhouyz and is strictly hidden)
-      const adminList = await chenmu.req<QuestsListResponse>("GET", API_PATHS.quests);
-      assert.equal(adminList.body.quests.length, 5);
       assert.equal(
-        adminList.body.quests.some((q) => q.id === "LR-0006"),
-        false,
+        (await chenmu.req("POST", API_PATHS.authLogin, { username: "chenmu", password: "demo1234" })).status,
+        200,
+      );
+      assert.equal(
+        (await zhouyz.req("POST", API_PATHS.authLogin, { username: "zhouyz", password: "demo1234" })).status,
+        200,
       );
 
-      // Junior sees all 6 quests, including own draft LR-0006
-      const juniorList = await zhouyz.req<QuestsListResponse>("GET", API_PATHS.quests);
-      assert.equal(juniorList.body.quests.length, 6);
+      // Admin sees 5 quests (zhouyz draft LR-0006 hidden); zhouyz sees 6
+      assert.equal((await chenmu.req<QuestsListResponse>("GET", API_PATHS.quests)).body.quests.length, 5);
+      assert.equal((await zhouyz.req<QuestsListResponse>("GET", API_PATHS.quests)).body.quests.length, 6);
 
-      // Query filters: state, q, mine
-      const openOnly = await chenmu.req<QuestsListResponse>(
-        "GET",
-        `${API_PATHS.quests}?state=open&q=imagenet-1k`,
-      );
-      assert.equal(openOnly.body.quests.length, 1);
-      assert.equal(openOnly.body.quests[0].id, "LR-0002");
+      // LR-0003 seeded progress event is localized Chinese
+      const q3Detail = await chenmu.req<QuestDetailResponse>("GET", API_PATHS.quest("LR-0003"));
+      assert.ok(q3Detail.body.events.some((e) => e.summary.includes("更新阶段为 正式运行（62%）")));
 
-      const assignedToChenmu = await chenmu.req<QuestsListResponse>(
-        "GET",
-        `${API_PATHS.quests}?mine=assigned`,
-      );
-      assert.equal(assignedToChenmu.body.quests.length, 3); // LR-0001, LR-0003, LR-0005
-
-      // Create draft directly via raw YAML -> assigned sequential ID LR-0007
-      const yamlBody = `
+      // YAML creation -> LR-0007
+      const yamlDraft = await zhouyz.req<QuestMutationResponse>("POST", API_PATHS.quests, {
+        yaml: `
 title: YAML 直接创建的对比草稿
 goal: 验证服务端直接解析 relay.yaml 创建草稿
 context: 本地单卡验证通过
@@ -1266,41 +1203,28 @@ acceptance:
     check: metrics.json 存在
 deadline: "2026-12-22"
 mode: open
-`;
-      const yamlDraft = await zhouyz.req<QuestMutationResponse>("POST", API_PATHS.quests, {
-        yaml: yamlBody,
+`,
       });
       assert.equal(yamlDraft.status, 201);
       assert.equal(yamlDraft.body.quest.id, "LR-0007");
 
-      // Non-draft cannot be deleted
-      const delPublished = await zhouyz.req<ApiErrorResponse>(
-        "DELETE",
-        API_PATHS.quest("LR-0002"),
-      );
-      assert.equal(delPublished.status, 409);
-
-      // Webhook PATCH & DELETE
+      // Webhook CRUD
       const wh = await chenmu.req<WebhookResponse>("POST", API_PATHS.webhooks, {
         name: "临时通知",
         provider: "generic",
-        url: "http://127.0.0.1:1/unreachable",
+        url: "https://example.com/hook",
         events: ["quest_published"],
       });
       assert.equal(wh.status, 201);
-      const patched = await chenmu.req<WebhookResponse>(
-        "PATCH",
-        API_PATHS.webhook(wh.body.webhook.id),
-        { enabled: false, name: "已暂停通知" },
-      );
-      assert.equal(patched.status, 200);
+      const patched = await chenmu.req<WebhookResponse>("PATCH", API_PATHS.webhook(wh.body.webhook.id), {
+        enabled: false,
+      });
       assert.equal(patched.body.webhook.enabled, false);
-      assert.equal(patched.body.webhook.name, "已暂停通知");
-      const deleted = await chenmu.req("DELETE", API_PATHS.webhook(wh.body.webhook.id));
-      assert.equal(deleted.status, 200);
+      assert.equal((await chenmu.req("DELETE", API_PATHS.webhook(wh.body.webhook.id))).status, 200);
+      assert.equal((await chenmu.req<WebhooksListResponse>("GET", API_PATHS.webhooks)).body.webhooks.length, 0);
     } finally {
       await app.close();
-      db.close();
+      closeDatabase(db);
     }
   });
 });

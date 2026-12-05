@@ -57,8 +57,6 @@ export type QuestTransitionAction =
       fixNote: string;
       updatedManifest?: RelayManifest;
     }
-  | { type: "pause"; reason: string }
-  | { type: "resume"; note?: string }
   | {
       type: "draft_submission";
       submission: Omit<
@@ -115,11 +113,18 @@ export interface GpuMatchResult {
 
 const REDACTED_COMMAND_PLACEHOLDER = "[接取后可见]";
 const COMMIT_SHA_RE = /^[0-9a-f]{7,40}$/i;
-const CLAIM_PLAN_LABELS: Record<ClaimPlan, string> = {
+export const CLAIM_PLAN_LABELS: Record<ClaimPlan, string> = {
   immediate: "立刻开跑",
   queued: "排入队列",
   tonight: "预计今晚",
   weekend: "周末空闲",
+};
+export const QUEST_PHASE_LABELS: Record<QuestPhase, string> = {
+  preparing: "准备中",
+  queued: "排队中",
+  smoking: "冒烟验证",
+  running: "正式运行",
+  collecting: "整理交付",
 };
 
 function cloneQuest(quest: Quest): Quest {
@@ -210,7 +215,6 @@ const HUMAN_ONLY_ACTIONS = new Set<QuestTransitionAction["type"]>([
   "publish",
   "claim",
   "mark_fixed",
-  "resume",
   "submit",
   "accept",
   "request_changes",
@@ -354,6 +358,7 @@ export function transitionQuest(
       next.version += 1;
       const pctText =
         next.progress.percent !== undefined ? `（${next.progress.percent}%）` : "";
+      const phaseLabel = QUEST_PHASE_LABELS[action.phase] ?? action.phase;
       return {
         ok: true,
         quest: next,
@@ -361,7 +366,7 @@ export function transitionQuest(
           questId: next.id,
           actorId: actor.userId,
           type: "progress",
-          summary: `更新阶段为 ${action.phase}${pctText}${next.progress.step ? ` · ${next.progress.step}` : ""}`,
+          summary: `更新阶段为 ${phaseLabel}${pctText}${next.progress.step ? ` · ${next.progress.step}` : ""}`,
           payload: { ...next.progress },
           via: actor.via,
           createdAt: nowIso,
@@ -480,59 +485,6 @@ export function transitionQuest(
       };
     }
 
-    case "pause": {
-      if (!isOwner && !isAssignee) {
-        return fail("FORBIDDEN", "只有委托人或接取者可以暂停委托");
-      }
-      if (quest.state !== "claimed") {
-        return fail("INVALID_STATE", `当前状态为 ${quest.state}，只有进行中的委托可以暂停`);
-      }
-      if (!action.reason.trim()) {
-        return fail("VALIDATION_ERROR", "暂停原因不能为空");
-      }
-      const next = cloneQuest(quest);
-      next.flags = addFlag(next.flags, "paused");
-      next.updatedAt = nowIso;
-      next.version += 1;
-      return {
-        ok: true,
-        quest: next,
-        event: {
-          questId: next.id,
-          actorId: actor.userId,
-          type: "paused",
-          summary: `已暂停：${action.reason.trim()}`,
-          payload: { reason: action.reason.trim() },
-          via: actor.via,
-          createdAt: nowIso,
-        },
-      };
-    }
-
-    case "resume": {
-      if (!isOwner) return fail("FORBIDDEN", "只有委托人可以决定恢复暂停中的委托");
-      if (quest.state !== "claimed" || !quest.flags.includes("paused")) {
-        return fail("INVALID_STATE", "当前委托并未处于暂停状态");
-      }
-      const next = cloneQuest(quest);
-      next.flags = removeFlag(next.flags, "paused");
-      next.updatedAt = nowIso;
-      next.version += 1;
-      return {
-        ok: true,
-        quest: next,
-        event: {
-          questId: next.id,
-          actorId: actor.userId,
-          type: "resumed",
-          summary: action.note?.trim() ? `继续执行：${action.note.trim()}` : "委托人确认继续执行",
-          payload: action.note?.trim() ? { note: action.note.trim() } : undefined,
-          via: actor.via,
-          createdAt: nowIso,
-        },
-      };
-    }
-
     case "draft_submission": {
       if (!isAssignee) return fail("FORBIDDEN", "只有当前接取者可以生成提交草稿");
       if (quest.state !== "claimed") {
@@ -608,7 +560,6 @@ export function transitionQuest(
       const next = cloneQuest(quest);
       next.state = "reviewing";
       next.phase = "collecting";
-      next.flags = removeFlag(next.flags, "paused");
       next.submission = {
         ...base,
         status: "submitted",

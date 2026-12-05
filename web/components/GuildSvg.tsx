@@ -237,16 +237,6 @@ function resolveSealPalette(
       warningArcs: true,
     };
   }
-  if (state === "claimed" && flags.includes("paused")) {
-    return {
-      label: "暂停",
-      fill: "#7D6447",
-      bed: "#604B34",
-      sheen: "#A48868",
-      rim: "#473724",
-      ink: "#FAF5ED",
-    };
-  }
 
   switch (state) {
     case "draft":

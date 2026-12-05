@@ -51,8 +51,7 @@ export function NoticeCard({
   const hasPeerCache = cacheHitCount === 0 && match.peerCachedOwners.length > 0;
 
   const isReturned = quest.state === "claimed" && quest.flags.includes("returned");
-  const isPaused = quest.state === "claimed" && quest.flags.includes("paused");
-  const isNormalClaimed = quest.state === "claimed" && !isReturned && !isPaused;
+  const isNormalClaimed = quest.state === "claimed" && !isReturned;
   const viewerCanTakeOpen =
     quest.state === "open" &&
     quest.ownerId !== viewer.id &&
@@ -237,7 +236,7 @@ export function NoticeCard({
                 : quest.progress?.note
                   ? ` · ${quest.progress.note}`
                   : quest.claimPlan
-                    ? ` · ${CLAIM_PLAN_LABELS[quest.claimPlan].label}`
+                    ? ` · ${CLAIM_PLAN_LABELS[quest.claimPlan]}`
                     : ""}
             </div>
           </div>
@@ -259,24 +258,6 @@ export function NoticeCard({
           >
             已退回：{quest.returnInfo ? RETURN_CATEGORY_LABELS[quest.returnInfo.category] : "运行异常"}
             ，待委托人修复
-          </div>
-        </div>
-      )}
-
-      {isPaused && (
-        <div className="notice-zone-4">
-          <div
-            style={{
-              background: "var(--ochre-soft)",
-              border: "1px solid var(--ochre-border)",
-              borderRadius: 2,
-              padding: "4px 8px",
-              fontSize: 11.5,
-              color: "var(--ochre)",
-              lineHeight: 1.35,
-            }}
-          >
-            已暂停运行，等待委托人决定继续或撤下
           </div>
         </div>
       )}
@@ -304,7 +285,7 @@ export function NoticeCard({
               <>
                 冒险者 <strong style={{ color: "var(--ink-secondary)" }}>{quest.assigneeName}</strong>
                 {quest.claimPlan && quest.state === "claimed"
-                  ? ` · ${CLAIM_PLAN_LABELS[quest.claimPlan].label}`
+                  ? ` · ${CLAIM_PLAN_LABELS[quest.claimPlan]}`
                   : ""}
               </>
             ) : isDirected ? (

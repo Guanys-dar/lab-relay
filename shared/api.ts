@@ -24,6 +24,12 @@ import type {
 } from "./types";
 
 export const API_PATHS = {
+  // System, Remote MCP & Drop-in Skill
+  health: "/api/health",
+  mcp: "/mcp",
+  skill: "/SKILL.md",
+  datasetsExample: "/install/datasets.example.yaml",
+
   // Auth & Guild Directory
   authMe: "/api/auth/me",
   authBootstrap: "/api/auth/bootstrap",
@@ -54,8 +60,6 @@ export const API_PATHS = {
   questProgress: (id: string) => `/api/quests/${encodeURIComponent(id)}/progress`,
   questReturn: (id: string) => `/api/quests/${encodeURIComponent(id)}/return`,
   questFix: (id: string) => `/api/quests/${encodeURIComponent(id)}/fix`,
-  questPause: (id: string) => `/api/quests/${encodeURIComponent(id)}/pause`,
-  questResume: (id: string) => `/api/quests/${encodeURIComponent(id)}/resume`,
   questDraftSubmission: (id: string) =>
     `/api/quests/${encodeURIComponent(id)}/draft-submission`,
   questSubmit: (id: string) => `/api/quests/${encodeURIComponent(id)}/submit`,
@@ -91,6 +95,31 @@ export interface ApiErrorResponse {
     details?: unknown;
     next?: string;
   };
+}
+
+export interface HealthResponse {
+  ok: true;
+  service: "lab-relay";
+  version: string;
+  uptimeSec: number;
+  db: "ok";
+  time: string;
+}
+
+export type McpToolName =
+  | "relay_status"
+  | "relay_gpu"
+  | "relay_draft"
+  | "relay_report"
+  | "relay_comment";
+
+export type McpReportKind = "precheck" | "progress" | "return" | "submit";
+
+export interface McpNextAction {
+  actor: "human" | "agent";
+  action: string;
+  url?: string;
+  hint: string;
 }
 
 // --- Auth DTOs ---
@@ -279,16 +308,6 @@ export interface FixQuestRequest {
   fixNote: string;
   updatedManifest?: RelayManifest;
   updatedYaml?: string;
-  version: number;
-}
-
-export interface PauseQuestRequest {
-  reason: string;
-  version?: number;
-}
-
-export interface ResumeQuestRequest {
-  note?: string;
   version: number;
 }
 

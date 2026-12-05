@@ -158,7 +158,7 @@ export type QuestPhase =
   | "running"
   | "collecting";
 
-export type QuestFlag = "returned" | "paused";
+export type QuestFlag = "returned";
 
 export type ClaimPlan = "immediate" | "queued" | "tonight" | "weekend";
 
@@ -252,8 +252,6 @@ export type QuestEventType =
   | "progress"
   | "returned"
   | "fixed"
-  | "paused"
-  | "resumed"
   | "submission_drafted"
   | "submitted"
   | "changes_requested"
