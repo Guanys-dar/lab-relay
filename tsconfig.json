@@ -21,8 +21,11 @@
     ]
   },
   "include": [
+    "shared",
+    "server",
+    "agent",
     "web",
-    "lib/task-domain.ts",
+    "tests",
     "vite.config.ts"
   ],
   "exclude": [

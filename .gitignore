@@ -17,6 +17,15 @@
 next-env.d.ts
 *.tsbuildinfo
 
+# Local SQLite database and server runtime data
+/data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
 # Test output
 /coverage/
 
@@ -34,6 +43,7 @@ yarn-error.log*
 # Checkout-local tool state
 /.wrangler/
 /.sites-runtime/
+/.claude/
 
 # Workspace scaffolding and publication archives
 /.agents/

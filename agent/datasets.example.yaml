@@ -1,0 +1,8 @@
+# Lab Relay 本地公共数据集缓存映射（保存至 ~/.config/lab-relay/datasets.yaml）
+# Agent 同步 GPU 与执行委托时自动读取，避免重复下载 TB 级公共数据集
+datasets:
+  imagenet-1k: /mnt/shared-data/vision/imagenet-1k
+  nuscenes-v1.0: /mnt/shared-data/autonomous-driving/nuscenes-v1.0
+  meta-llama/Llama-3-8B: /mnt/shared-models/hf/Llama-3-8B
+  whisper-large-v3: /mnt/shared-models/audio/whisper-large-v3
+  cifar-100: /mnt/shared-data/vision/cifar-100

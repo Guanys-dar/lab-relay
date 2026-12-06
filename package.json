@@ -1,10 +1,10 @@
 {
   "name": "lab-relay",
-  "version": "0.3.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "实验室算力互助：GitHub Pages + Issues",
+  "description": "算力搭子（Lab Relay v2）：私密实验室实验委托板与空闲 GPU 协作控制面",
   "repository": {
     "type": "git",
     "url": "https://github.com/Guanys-dar/lab-relay.git"
@@ -13,26 +13,32 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
+    "dev": "sh -c 'trap \"kill 0\" INT TERM EXIT; npm run dev:server & npm run dev:web & wait'",
+    "dev:server": "tsx watch server/index.ts",
+    "dev:web": "vite --host 127.0.0.1",
+    "start": "tsx server/index.ts",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
+    "cf:dev": "wrangler dev",
+    "cf:migrate:local": "wrangler d1 migrations apply lab-relay --local",
+    "cf:migrate:remote": "wrangler d1 migrations apply lab-relay --remote",
+    "deploy": "npm run build && wrangler deploy",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.mjs",
-    "sync:issues": "node scripts/sync-issues.mjs"
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "lucide-react": "^1.31.0",
-    "react": "19.2.6",
-    "react-dom": "19.2.6"
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "4.2.1",
-    "@types/node": "22.19.19",
-    "@types/react": "19.2.14",
-    "@types/react-dom": "19.2.3",
-    "@vitejs/plugin-react": "6.0.2",
-    "tailwindcss": "4.2.1",
-    "typescript": "5.9.3",
-    "vite": "8.0.13"
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^8.0.13"
   }
 }

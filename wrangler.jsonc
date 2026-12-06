@@ -1,0 +1,31 @@
+{
+  // Lab Relay v2.1 — Cloudflare Workers + D1 + Static Assets single-URL deployment
+  // Setup:
+  //   1. npx wrangler login
+  //   2. npx wrangler d1 create lab-relay   -> paste returned database_id below
+  //   3. npm run cf:migrate:remote && npm run deploy
+  "name": "lab-relay",
+  "main": "worker/index.ts",
+  "compatibility_date": "2025-12-01",
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/mcp", "/SKILL.md", "/install/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "lab-relay",
+      // Replace with the UUID printed by `npx wrangler d1 create lab-relay`
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "./migrations"
+    }
+  ],
+  "vars": {
+    "RELAY_ALLOW_PRIVATE_WEBHOOKS": "0"
+  }
+}
