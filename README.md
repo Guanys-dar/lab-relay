@@ -146,11 +146,8 @@ web/             React 19 + Vite 8 纯浅色日光「冒险家委托板」前端
 public/assets/   定制手绘冒险家协会美术资产
 agent/           SKILL.md 与 datasets.example.yaml（由服务端直接对外分发）
 tests/           node:test 单元测试与端到端集成测试（shared / server / mcp / worker）
-docs/teamwork/   产品目标、v7 架构设计与六条协作护栏
+docs/            公开日常协作六条护栏（usage-norms.md）
 ```
 
-- 产品目标与原始需求：[docs/teamwork/discussions/product-goal.md](docs/teamwork/discussions/product-goal.md)
-- v2.1 架构与契约：[docs/teamwork/plans/relay-architecture.md](docs/teamwork/plans/relay-architecture.md)
-- 日常协作六条护栏：[docs/teamwork/guides/usage-norms.md](docs/teamwork/guides/usage-norms.md)
-- 日光协会视觉规范：[docs/design-spec-guild-v2.md](docs/design-spec-guild-v2.md)
+- 日常协作六条护栏：[docs/usage-norms.md](docs/usage-norms.md)
 - 贡献与安全说明：[CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
